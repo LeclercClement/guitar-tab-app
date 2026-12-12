@@ -86,3 +86,39 @@ export function pitchHelp(semis: number): string {
   if (semis > 0) return `Comme un capo en case ${n}, ou pour jouer en accordage standard une vidéo accordée ${n} ${semitoneUnit(n)} plus bas`
   return `Pour jouer sans capo une vidéo jouée avec un capo en case ${n}, ou avec une guitare accordée ${n} ${semitoneUnit(n)} plus bas`
 }
+
+// Repères (marque-pages) : un instant et un nom facultatif, toujours triés par temps.
+export interface Marker {
+  time: number
+  name?: string
+}
+
+// Ajoute un repère à sa place ; à moins de 0,5 s d'un autre, rien n'est ajouté et `index` désigne cet autre.
+export function addMarker(markers: Marker[], time: number) {
+  const near = markers.findIndex((m) => Math.abs(m.time - time) < minLoop)
+  if (near >= 0) return { markers, index: near, added: false }
+  const next = [...markers, { time }].sort((x, y) => x.time - y.time)
+  return { markers: next, index: next.findIndex((m) => m.time === time), added: true }
+}
+
+// Précédent : dernier repère avant la position − 1 s (on peut réentendre la section entamée), sinon -1 (le début).
+export const previousMarker = (markers: Marker[], now: number) => markers.findLastIndex((m) => m.time < now - 1)
+// Suivant : premier repère après la position (le 0,05 évite de rester sur celui où l'on vient de sauter), sinon -1.
+export const nextMarker = (markers: Marker[], now: number) => markers.findIndex((m) => m.time > now + 0.05)
+// Section en cours : dernier repère atteint, -1 avant le premier.
+export const currentMarker = (markers: Marker[], now: number) => markers.findLastIndex((m) => m.time <= now)
+
+// Section n : du repère au suivant, ou à la fin.
+export const markerSection = (markers: Marker[], i: number, duration: number): Loop =>
+  placeLoopPoint({ a: markers[i].time }, 'b', markers[i + 1]?.time ?? duration, duration)
+
+// Décale un repère de ±0,1 s, sans sortir de la vidéo ni passer à moins de 0,5 s de ses voisins.
+export function nudgeMarker(markers: Marker[], i: number, delta: number, duration: number): Marker[] {
+  const lo = i > 0 ? markers[i - 1].time + minLoop : 0
+  const hi = i < markers.length - 1 ? markers[i + 1].time - minLoop : duration
+  const time = Math.round(Math.min(Math.max(markers[i].time + delta, lo), hi) * 10) / 10
+  return markers.map((m, j) => (j === i ? { ...m, time } : m))
+}
+
+// Sans nom, le temps tient lieu de nom.
+export const markerName = (m: Marker) => m.name || formatTime(m.time)

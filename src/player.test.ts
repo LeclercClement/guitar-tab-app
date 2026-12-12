@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
 import {
+  addMarker,
+  currentMarker,
+  markerName,
+  markerSection,
+  nextMarker,
+  nudgeMarker,
+  previousMarker,
   centsText,
   formatTime,
   frameTarget,
@@ -93,4 +100,32 @@ test('hauteur : bornes, textes affichés, dits et aide capo', () => {
   expect(pitchHelp(0)).toBe("Son d'origine")
   expect(pitchHelp(2)).toBe('Comme un capo en case 2, ou pour jouer en accordage standard une vidéo accordée 2 demi-tons plus bas')
   expect(pitchHelp(-1)).toBe('Pour jouer sans capo une vidéo jouée avec un capo en case 1, ou avec une guitare accordée 1 demi-ton plus bas')
+})
+
+test('repères : ajout trié, refus à moins de 0,5 s', () => {
+  const one = addMarker([], 40)
+  expect(one).toEqual({ markers: [{ time: 40 }], index: 0, added: true })
+  const two = addMarker(one.markers, 12)
+  expect(two.markers.map((m) => m.time)).toEqual([12, 40])
+  expect(two.index).toBe(0)
+  expect(addMarker(two.markers, 40.3)).toEqual({ markers: two.markers, index: 1, added: false })
+})
+
+test('repères : précédent, suivant, section, décalage, nom', () => {
+  const markers = [{ time: 12, name: 'Intro' }, { time: 41 }, { time: 83 }]
+  expect(previousMarker(markers, 41.5)).toBe(0) // section à peine entamée : celle d'avant
+  expect(previousMarker(markers, 43)).toBe(1)
+  expect(previousMarker(markers, 12.5)).toBe(-1)
+  expect(nextMarker(markers, 41)).toBe(2)
+  expect(nextMarker(markers, 90)).toBe(-1)
+  expect(currentMarker(markers, 50)).toBe(1)
+  expect(currentMarker(markers, 5)).toBe(-1)
+  expect(markerSection(markers, 1, 245)).toEqual({ a: 41, b: 83 })
+  expect(markerSection(markers, 2, 245)).toEqual({ a: 83, b: 245 })
+  expect(markerSection([{ time: 245 }], 0, 245)).toEqual({ a: 244.5, b: 245 })
+  expect(nudgeMarker(markers, 1, 0.1, 245)[1].time).toBe(41.1)
+  expect(nudgeMarker([{ time: 0.05 }], 0, -0.1, 245)[0].time).toBe(0)
+  expect(nudgeMarker([{ time: 10 }, { time: 10.5 }], 0, 0.1, 245)[0].time).toBe(10)
+  expect(markerName(markers[0])).toBe('Intro')
+  expect(markerName(markers[2])).toBe('1:23')
 })

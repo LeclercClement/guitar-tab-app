@@ -2,7 +2,15 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url'
 import {
+  addMarker,
   centsText,
+  currentMarker,
+  markerName,
+  markerSection,
+  nextMarker,
+  nudgeMarker,
+  previousMarker,
+  type Marker,
   formatTime,
   frameTarget,
   pitchHelp,
@@ -52,7 +60,16 @@ const Jump5 = ({ forward }: { forward?: boolean }) => (
 
 const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })
 
-export default function VideoPlayer({ src, onError }: { src?: string; onError: () => void }) {
+const saveFailure = 'Repères non enregistrés : ils seront perdus à la fermeture.'
+
+interface Props {
+  src?: string
+  onError: () => void
+  markers?: Marker[]
+  onMarkersChange?: (markers: Marker[]) => Promise<unknown>
+}
+
+export default function VideoPlayer({ src, onError, markers: initialMarkers = [], onMarkersChange }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
@@ -62,6 +79,11 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
   const [semis, setSemis] = useState(0)
   const [cents, setCents] = useState(0)
   const [pitchFailed, setPitchFailed] = useState(false)
+  const markersPopoverRef = useRef<HTMLDivElement>(null)
+  const markersPopoverId = useId()
+  const [markers, setMarkers] = useState(initialMarkers)
+  const [editing, setEditing] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   // Son branché sur SoundTouch au premier changement de hauteur, une seule fois par élément vidéo.
   const audio = useRef<{ ctx: AudioContext; node: Promise<AudioParam> }>(null)
   const [duration, setDuration] = useState(NaN)
@@ -110,7 +132,12 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
     return () => v.cancelVideoFrameCallback(id)
   }, [])
 
-  useEffect(() => () => void audio.current?.ctx.close().catch(() => {}), [])
+  useEffect(
+    () => () => {
+      void audio.current?.ctx.close().catch(() => {})
+    },
+    [],
+  )
 
   // Appelé dans le geste de l'utilisateur : le contexte audio est créé et relancé avant tout `await`.
   function connectAudio() {
@@ -207,31 +234,99 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
     setMessage('Boucle effacée.')
     popoverRef.current?.hidePopover?.()
   }
+
+  // Enregistrés à chaque changement ; en cas d'échec ils restent utilisables pendant la séance.
+  function changeMarkers(next: Marker[]) {
+    setMarkers(next)
+    onMarkersChange?.(next).then(
+      () => setSaveFailed(false),
+      () => {
+        setSaveFailed(true)
+        setMessage('Repères non enregistrés.')
+      },
+    )
+  }
+  const markerLabel = (i: number) => `Repère ${i + 1}, ${markers[i].name || spokenTime(markers[i].time)}`
+  function addMarkerHere() {
+    const { markers: next, index, added } = addMarker(markers, video().currentTime)
+    if (!added) return setMessage(`Repère ${index + 1} déjà à cet endroit.`)
+    changeMarkers(next)
+    setMessage(`Repère ${index + 1} à ${spokenTime(next[index].time)}.`)
+  }
+  // Sauter hors de la boucle active la désactive : sinon « après B, retour à A » annulerait le saut.
+  function goTo(t: number, text: string) {
+    const leaves = looping && hasLoop && (t < loop.a! || t >= loop.b!)
+    if (leaves) setLooping(false)
+    seek(t)
+    setMessage(leaves ? `${text} Boucle désactivée.` : text)
+  }
+  const goToMarker = (i: number) => goTo(markers[i].time, `${markerLabel(i)}.`)
+  function loopSection(i: number) {
+    const section = markerSection(markers, i, duration)
+    setLoop(section)
+    setLooping(true)
+    seek(section.a!)
+    setMessage(`Section ${i + 1} en boucle, de ${spokenTime(section.a!)} à ${spokenTime(section.b!)}.`)
+  }
+  function removeMarker(i: number) {
+    if (markers.length === 1) setEditing(false)
+    changeMarkers(markers.filter((_, j) => j !== i))
+    setMessage(`Repère ${i + 1} supprimé.`)
+  }
+
   const toggleFullscreen = () =>
     (document.fullscreenElement ? document.exitFullscreen() : rootRef.current!.requestFullscreen()).catch(() => {})
 
   function onKey(event: KeyboardEvent) {
     const t = event.target
     if (event.metaKey || event.ctrlKey || event.defaultPrevented || !ready) return
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+    // Échap passe même depuis un champ (« Nom du repère ») : il ferme la bulle au lieu de revenir à la liste.
     if (
-      t instanceof HTMLSelectElement ||
+      key !== 'Escape' &&
+      (t instanceof HTMLSelectElement ||
       t instanceof HTMLTextAreaElement ||
       (t instanceof HTMLInputElement && t.type !== 'range') ||
-      (t instanceof HTMLElement && t.isContentEditable)
+      (t instanceof HTMLElement && t.isContentEditable))
     ) {
       return
     }
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
     const now = video().currentTime
-    if (event.repeat && [' ', 'l', 'f', 'Backspace'].includes(key)) return
+    if (event.repeat && [' ', 'l', 'f', 'm', 'Backspace'].includes(key)) return
     if (t instanceof HTMLInputElement && (key === 'ArrowUp' || key === 'ArrowDown')) return
+    // Chiffres par position (event.code) : identiques en AZERTY et QWERTY, et ⌥ ne change pas le code sur Mac.
+    const digit = /^(Digit|Numpad)([1-9])$/.exec(event.code)?.[2]
+    if (digit) {
+      const i = Number(digit) - 1
+      if (i >= markers.length) return
+      if (event.altKey) loopSection(i)
+      else goToMarker(i)
+      event.preventDefault()
+      return
+    }
     switch (key) {
-      case 'Escape':
-        if (popoverRef.current?.matches(':popover-open')) popoverRef.current.hidePopover()
-        else if (pitchPopoverRef.current?.matches(':popover-open')) pitchPopoverRef.current.hidePopover()
+      case 'Escape': {
+        const open = [popoverRef, pitchPopoverRef, markersPopoverRef].find((r) => r.current?.matches(':popover-open'))
+        if (open) open.current!.hidePopover()
         else if (fullscreen) document.exitFullscreen().catch(() => {})
         else return // retour à la liste (SongView)
         break
+      }
+      case 'm':
+        addMarkerHere()
+        break
+      case 'p': {
+        const i = previousMarker(markers, now)
+        if (i < 0) goTo(0, 'Début.')
+        else goToMarker(i)
+        break
+      }
+      case 's': {
+        const i = nextMarker(markers, now)
+        if (i < 0) setMessage('Aucun repère après.')
+        else goToMarker(i)
+        break
+      }
       case ' ': // même si un bouton de la barre a le focus : il s'active avec Entrée
         togglePlay()
         break
@@ -295,6 +390,7 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
   const at = (t: number | undefined) => (t === undefined || !ready ? 0 : t / duration)
   const restartLabel = looping && hasLoop ? 'Revenir au début de la boucle' : 'Revenir au début'
   const playLabel = playing ? 'Pause' : 'Lecture'
+  const current = currentMarker(markers, time)
 
   return (
     <div className="player" ref={rootRef}>
@@ -355,8 +451,24 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
                 B
               </span>
             )}
+            {ready &&
+              markers.map((m, i) => (
+                <span key={i} className="tick" style={{ '--at': at(m.time) } as CSSProperties} aria-hidden="true">
+                  {i + 1}
+                </span>
+              ))}
           </div>
-          <span className="time">{formatTime(duration)}</span>
+          <span className="time duration">{formatTime(duration)}</span>
+          <button {...tip('Poser un repère', 'M')} disabled={!ready} onClick={addMarkerHere}>
+            <Icon>
+              <path d="M5 21V4h9l-1 3h6v8h-7l1-3H5M18 17v6M15 20h6" />
+            </Icon>
+          </button>
+          <button aria-label="Repères" title="Repères (1…9, ⌥1…⌥9, P, S)" popoverTarget={markersPopoverId} disabled={!ready}>
+            <Icon>
+              <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+            </Icon>
+          </button>
         </div>
 
         <div className="controls">
@@ -539,6 +651,75 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
             </Icon>
           </button>
         </div>
+      </div>
+
+      <div
+        id={markersPopoverId}
+        popover="auto"
+        ref={markersPopoverRef}
+        className="loop-popover markers-popover"
+        onToggle={(e) => (e.nativeEvent as ToggleEvent).newState === 'closed' && setEditing(false)}
+      >
+        <div className="pitch-head">
+          <strong>Repères</strong>
+          <button disabled={!markers.length} onClick={() => setEditing(!editing)}>
+            {editing ? 'OK' : 'Modifier'}
+          </button>
+        </div>
+        {saveFailed && <p className="markers-error">{saveFailure}</p>}
+        {!markers.length && <p className="pitch-help">Aucun repère. Touchez ⚑ pendant la lecture pour marquer un passage (touche M).</p>}
+        <ol className="markers-list">
+          {markers.map((m, i) => (
+            <li key={i} className="adjust-row">
+              {editing ? (
+                <>
+                  <input
+                    type="text"
+                    aria-label={`Nom du repère ${i + 1}`}
+                    placeholder={formatTime(m.time)}
+                    maxLength={30}
+                    enterKeyHint="done"
+                    value={m.name ?? ''}
+                    onChange={(e) => changeMarkers(markers.map((x, j) => (j === i ? { ...x, name: e.target.value.trim() ? e.target.value : undefined } : x)))}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  />
+                  <button aria-label="Reculer le repère de 0,1 seconde" onClick={() => changeMarkers(nudgeMarker(markers, i, -0.1, duration))}>
+                    <Icon>
+                      <path d="M5 12h14" />
+                    </Icon>
+                  </button>
+                  <span className="time">{formatTime(m.time, true)}</span>
+                  <button aria-label="Avancer le repère de 0,1 seconde" onClick={() => changeMarkers(nudgeMarker(markers, i, 0.1, duration))}>
+                    <Icon>
+                      <path d="M5 12h14M12 5v14" />
+                    </Icon>
+                  </button>
+                  <button className="delete-marker" aria-label={`Supprimer le repère ${i + 1}`} onClick={() => removeMarker(i)}>
+                    Supprimer
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="marker-go"
+                    aria-label={m.name ? `${markerLabel(i)}, ${spokenTime(m.time)}` : markerLabel(i)}
+                    aria-current={i === current || undefined}
+                    onClick={() => goToMarker(i)}
+                  >
+                    <span className="marker-number">{i + 1}</span>
+                    <span className="marker-name">{markerName(m)}</span>
+                    {m.name && <span className="time">{formatTime(m.time)}</span>}
+                  </button>
+                  <button aria-label={`Boucler la section ${i + 1}`} title={`Boucler la section ${i + 1}${i < 9 ? ` (⌥${i + 1})` : ''}`} onClick={() => loopSection(i)}>
+                    <Icon>
+                      <path d="m17 2 3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" />
+                    </Icon>
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
       </div>
 
       <p className="visually-hidden" aria-live="polite">

@@ -139,3 +139,55 @@ test('hauteur : échec du changement de hauteur', async () => {
   expect(pitch.value).toBe(0)
   vi.unstubAllGlobals()
 })
+
+test('repères : poser (M), aller (Digit1), boucler une section (⌥1), enregistrer', async () => {
+  const onMarkersChange = vi.fn(async () => {})
+  const { container } = render(
+    <VideoPlayer src="video.mp4" onError={() => {}} markers={[{ time: 83, name: 'Solo' }]} onMarkersChange={onMarkersChange} />,
+  )
+  const video = container.querySelector('video')!
+  Object.defineProperties(video, { duration: { value: 245 }, currentTime: { value: 41, writable: true } })
+  fireEvent.loadedMetadata(video)
+
+  press('m')
+  expect(screen.getByText('Repère 1 à 41 secondes.')).toBeTruthy()
+  expect(onMarkersChange).toHaveBeenCalledWith([{ time: 41 }, { time: 83, name: 'Solo' }])
+  press('m')
+  expect(screen.getByText('Repère 1 déjà à cet endroit.')).toBeTruthy()
+
+  // ⌥ change event.key sur Mac (« ¡ »), pas event.code.
+  press('é', { code: 'Digit2' })
+  expect(video.currentTime).toBe(83)
+  expect(screen.getByText('Repère 2, Solo.')).toBeTruthy()
+  press('¡', { code: 'Digit1', altKey: true })
+  expect(video.currentTime).toBe(41)
+  expect(screen.getByText('Section 1 en boucle, de 41 secondes à 1 minute 23.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Boucle' }).getAttribute('aria-pressed')).toBe('true')
+  // Le repère 2 est la fin de la section : y aller sort de la boucle.
+  press('é', { code: 'Digit2' })
+  expect(screen.getByText('Repère 2, Solo. Boucle désactivée.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Boucle' }).getAttribute('aria-pressed')).toBe('false')
+
+  // Échap dans le champ du nom : ferme la bulle et quitte Modifier, sans revenir à la liste.
+  const onBack = vi.fn()
+  const back = (e: KeyboardEvent) => !e.defaultPrevented && e.key === 'Escape' && onBack()
+  window.addEventListener('keydown', back)
+  const popover = container.querySelector<HTMLElement>('.markers-popover')!
+  // jsdom ne gère pas les popovers : bulle ouverte simulée.
+  vi.spyOn(popover, 'matches').mockImplementation((selector: string) => selector === ':popover-open')
+  popover.hidePopover = vi.fn()
+  fireEvent.click(screen.getByRole('button', { name: 'Modifier', hidden: true }))
+  const field = screen.getAllByRole('textbox', { hidden: true })[0]
+  field.focus()
+  fireEvent.keyDown(field, { key: 'Escape' })
+  window.removeEventListener('keydown', back)
+  expect(onBack).not.toHaveBeenCalled()
+  expect(popover.hidePopover).toHaveBeenCalled()
+  fireEvent(popover, Object.assign(new Event('toggle'), { newState: 'closed' }))
+  expect(screen.queryByRole('textbox', { hidden: true })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Modifier', hidden: true }))
+  onMarkersChange.mockRejectedValueOnce(new Error('plein'))
+  fireEvent.click(screen.getByRole('button', { name: 'Supprimer le repère 2', hidden: true }))
+  await screen.findByText('Repères non enregistrés.')
+})

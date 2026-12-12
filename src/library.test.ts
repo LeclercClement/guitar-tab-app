@@ -4,6 +4,7 @@ import {
   formatBytes,
   groupFiles,
   importSummary,
+  importedSong,
   keySplit,
   needsCopy,
   parseYoutubeUrl,
@@ -223,4 +224,11 @@ test('keySplit : pas de 5 %, bornes 25–75, Entrée = défaut', () => {
   expect(keySplit('End', 50, 40)).toBe(75)
   expect(keySplit('Enter', 70, 40)).toBe(40)
   expect(keySplit('a', 50, 40)).toBeUndefined()
+})
+
+test('réimport : les repères du morceau existant sont conservés', () => {
+  const group = { id: 'Eagles/Solo', artist: 'Eagles', name: 'Solo', tabs: [] }
+  const old: Song = { ...group, files: [], importedAt: 0, markers: [{ time: 12, name: 'Intro' }] }
+  expect(importedSong(group, old, [], undefined).markers).toEqual([{ time: 12, name: 'Intro' }])
+  expect(importedSong(group, undefined, [], undefined).markers).toBeUndefined()
 })

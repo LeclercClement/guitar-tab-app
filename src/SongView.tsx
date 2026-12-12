@@ -1,7 +1,8 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, type Song, type StoredFile } from './library.ts'
-import { readSongFile } from './storage.ts'
+import type { Marker } from './player.ts'
+import { readSongFile, saveSong } from './storage.ts'
 import VideoPlayer from './VideoPlayer.tsx'
 
 const defaultSplit = { side: 50, stacked: 40 }
@@ -58,7 +59,12 @@ function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
       </p>
     )
   }
-  return <VideoPlayer src={url} onError={() => setError(true)} />
+  // Le morceau est modifié sur place : la liste de l'appli le garde à jour sans recharger la vidéo.
+  const saveMarkers = (markers: Marker[]) =>
+    saveSong({ ...song, markers }).then(() => {
+      song.markers = markers
+    })
+  return <VideoPlayer src={url} onError={() => setError(true)} markers={song.markers} onMarkersChange={saveMarkers} />
 }
 
 function TabPane({ song, file }: { song: Song; file: StoredFile }) {

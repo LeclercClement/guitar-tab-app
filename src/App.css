@@ -653,7 +653,7 @@ p.banner {
   gap: 8px;
 }
 
-.position .time:last-child {
+.position .duration {
   text-align: right;
 }
 
@@ -813,6 +813,9 @@ p.banner {
     inset: auto;
     margin: 0 8px 8px;
   }
+  .markers-popover {
+    max-height: calc(100% - 8px);
+  }
 }
 
 /* Hauteur : orange tant qu'elle n'est pas d'origine ; sa bulle s'ouvre à gauche */
@@ -899,4 +902,81 @@ p.banner {
   * {
     transition: none !important;
   }
+}
+
+/* Repères : traits blancs numérotés sous la piste, non touchables */
+.tick {
+  position: absolute;
+  top: 28px;
+  left: calc(10px + (100% - 20px) * var(--at));
+  translate: -50%;
+  padding-top: 12px;
+  background: linear-gradient(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.7)) top center / 2px 12px no-repeat;
+  color: rgb(255 255 255 / 0.7);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+@container (width < 480px) {
+  .position .duration {
+    display: none;
+  }
+}
+
+.markers-popover {
+  max-height: 60vh;
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+}
+
+.markers-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.player .marker-go {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  min-width: 14rem;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  border-radius: 10px;
+}
+
+.player .marker-go[aria-current='true'] {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.marker-number {
+  min-width: 1.5ch;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.marker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.markers-list input {
+  flex: 1;
+  min-width: 6rem;
+  width: auto;
+  min-height: 44px;
+  font: inherit;
+}
+
+.player .delete-marker,
+.markers-error {
+  color: #ff453a;
 }

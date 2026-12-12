@@ -6,6 +6,7 @@ import {
   formatBytes,
   groupFiles,
   importSummary,
+  importedSong,
   parseYoutubeUrl,
   planImport,
   plural,
@@ -83,7 +84,9 @@ function App() {
 
   // Au lancement, la liste défile jusqu'au morceau retenu.
   const loaded = songs !== null
-  useEffect(() => selectedRef.current?.scrollIntoView?.({ block: 'nearest' }), [loaded])
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [loaded])
 
   useEffect(() => {
     const onNavigate = () => setOpenId(songIdFromHash(location.hash))
@@ -199,7 +202,7 @@ function App() {
         const files = all.flatMap((f) =>
           failedHere.has(f) ? [] : pending.has(f) ? (old?.files.filter((o) => o.name === f.name) ?? []) : [toStoredFile(f)],
         )
-        await saveSong({ id: group.id, artist: group.artist, name: group.name, files, youtubeUrl, importedAt: Date.now() })
+        await saveSong(importedSong(group, old, files, youtubeUrl))
         if (old) updated++
         else added++
         if (noSpace) break

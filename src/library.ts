@@ -1,4 +1,5 @@
 // Logique pure de la bibliothèque : regroupement des fichiers importés, comparaison pour le réimport, textes.
+import type { Marker } from './player.ts'
 
 export interface StoredFile {
   name: string
@@ -14,6 +15,7 @@ export interface Song {
   files: StoredFile[] // tablatures triées, puis la vidéo
   youtubeUrl?: string
   importedAt: number
+  markers?: Marker[] // repères du lecteur vidéo, gardés au réimport
 }
 
 export interface SongGroup {
@@ -110,6 +112,12 @@ export function planImport(group: SongGroup, old: Song | undefined, youtubeUrl: 
   const toCopy = all.filter((f) => needsCopy(old?.files.find((o) => o.name === f.name), toStoredFile(f)))
   const stale = old?.files.filter((o) => !all.some((f) => f.name === o.name)).map((o) => o.name) ?? []
   return { all, unchanged, toCopy, stale }
+}
+
+// Morceau enregistré après un import : les fichiers viennent du dossier, les repères posés dans l'appli restent.
+export function importedSong(group: SongGroup, old: Song | undefined, files: StoredFile[], youtubeUrl: string | undefined): Song {
+  const { id, artist, name } = group
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers }
 }
 
 export function describeSong(song: Song): string {
