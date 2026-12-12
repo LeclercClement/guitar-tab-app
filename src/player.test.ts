@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
 import {
+  fitVideoSettings,
+  nearestSpeed,
   addMarker,
   currentMarker,
   markerName,
@@ -139,4 +141,13 @@ test('touches communes aux deux lecteurs', () => {
   expect(commonKey('ArrowUp', { ...plain, shiftKey: true })).toBe(false)
   expect(commonKey('ArrowLeft', { ...plain, altKey: true })).toBe(false)
   expect(commonKey('ArrowLeft', plain)).toBe(true)
+})
+
+test('réglages vidéo retrouvés : ce qui ne colle plus est remplacé par la valeur par défaut', () => {
+  const saved = { speed: 75, semis: 2, cents: 15, loop: { a: 10, b: 20 }, looping: true }
+  expect(fitVideoSettings(saved, undefined, 60)).toEqual(saved)
+  expect(nearestSpeed(75, [25, 50, 100])).toBe(50) // YouTube : la plus proche disponible
+  expect(fitVideoSettings(saved, undefined, 15)).toMatchObject({ loop: {}, looping: false }) // vidéo plus courte
+  expect(fitVideoSettings({ semis: 20, cents: -80, loop: { a: 5 }, looping: true })).toMatchObject({ semis: 12, cents: -50, loop: { a: 5 }, looping: false })
+  expect(fitVideoSettings(undefined)).toEqual({ speed: 100, semis: 0, cents: 0, loop: {}, looping: false })
 })

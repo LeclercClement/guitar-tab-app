@@ -12,7 +12,7 @@ Clément lance chaque étape. Les modifications sont écrites directement sur `m
 - [X] **5. Vidéo YouTube** : lien lu dans `youtube.txt`, mêmes commandes dans la limite de ce que YouTube permet (vitesse à partir de 0,25×).
 - [X] **6. PDF** : afficher la tablature PDF du morceau, changer de page, zoomer.
 - [X] **7. Guitar Pro** : afficher la tablature .gp/.gpx du morceau, la jouer avec un curseur, régler le tempo, boucler un passage, choisir les pistes.
-- [ ] **8. Réglages par morceau** : l'appli retient la vitesse, les boucles et la disposition de chaque morceau (IndexedDB) et les remet en place à l'ouverture.
+- [x] **8. Réglages par morceau** : l'appli retient la vitesse, les boucles et la disposition de chaque morceau (IndexedDB) et les remet en place à l'ouverture.
 
 ## Organisation des fichiers dans iCloud Drive
 

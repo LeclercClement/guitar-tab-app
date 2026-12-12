@@ -1,16 +1,22 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
-import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, type Song, type StoredFile } from './library.ts'
+import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
 import type { Marker } from './player.ts'
-import { readSongFile, saveSong } from './storage.ts'
+import { readSongFile, updateSong } from './storage.ts'
 import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
 import { parseYouTube, youtubeError } from './youtube.ts'
 
 const defaultSplit = { side: 50, stacked: 40 }
 type Layout = keyof typeof defaultSplit
 
-const storedSplit = (layout: Layout) =>
-  clampSplit(Number(localStorage.getItem(`split-${layout}`)) || defaultSplit[layout])
+const storedSplit = (song: Song, layout: Layout) => clampSplit(Number(song.split?.[layout]) || defaultSplit[layout])
+
+// Réglages d'un lecteur, rangés par fichier dans le morceau. Une valeur identique n'est pas réécrite ;
+// un échec d'écriture est silencieux (les réglages restent valables pendant la séance).
+const saveSettings = (song: Song, file: string) => (value: object) => {
+  if (JSON.stringify(song.settings?.[file]) === JSON.stringify(value)) return
+  updateSong(song, (stored) => ({ settings: { ...stored.settings, [file]: value } })).catch(() => {})
+}
 
 const PdfViewer = lazy(() => import('./PdfViewer.tsx'))
 const GpPlayer = lazy(() => import('./GpPlayer.tsx'))
@@ -63,14 +69,19 @@ function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
       </p>
     )
   }
-  return <VideoPlayer src={url} onError={() => setError(true)} markers={song.markers} onMarkersChange={saveMarkers(song)} />
+  return (
+    <VideoPlayer
+      src={url}
+      onError={() => setError(true)}
+      markers={song.markers}
+      onMarkersChange={saveMarkers(song)}
+      settings={song.settings?.[file.name]}
+      onSettingsChange={saveSettings(song, file.name)}
+    />
+  )
 }
 
-// Le morceau est modifié sur place : la liste de l'appli le garde à jour sans recharger la vidéo.
-const saveMarkers = (song: Song) => (markers: Marker[]) =>
-  saveSong({ ...song, markers }).then(() => {
-    song.markers = markers
-  })
+const saveMarkers = (song: Song) => (markers: Marker[]) => updateSong(song, () => ({ markers }))
 
 // Titre et message de chaque erreur YouTube (voir youtubeError).
 const youtubeErrors: Record<string, [string, string]> = {
@@ -140,6 +151,8 @@ function YouTubePane({ song, youtube, error, onError, controlRef }: { song: Song
       onError={(code) => onError(youtubeError(code ?? 5))}
       markers={song.markers}
       onMarkersChange={saveMarkers(song)}
+      settings={song.settings?.[youtubeSettingsKey]}
+      onSettingsChange={saveSettings(song, youtubeSettingsKey)}
       controlRef={controlRef}
     />
   )
@@ -159,6 +172,7 @@ const gpErrors = {
 function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVideo: boolean }) {
   const { url, missing } = useFileUrl(song, file)
   const [gpError, setGpError] = useState<{ url: string; kind: keyof typeof gpErrors }>()
+  const save = saveSettings(song, file.name)
   if (missing) return <p className="pane-message" role="alert">{missingText}</p>
   const loading = <p className="loading">Chargement…</p>
   if (!url) return loading
@@ -175,9 +189,9 @@ function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVi
   return (
     <Suspense fallback={loading}>
       {fileKind(file.name) === 'pdf' ? (
-        <PdfViewer key={url} url={url} pageKeys={!hasVideo} />
+        <PdfViewer key={url} url={url} pageKeys={!hasVideo} zoom={(song.settings?.[file.name] as { zoom?: number })?.zoom} onZoomChange={(zoom) => save({ zoom })} />
       ) : (
-        <GpPlayer key={url} url={url} onError={(kind) => setGpError({ url, kind })} />
+        <GpPlayer key={url} url={url} onError={(kind) => setGpError({ url, kind })} settings={song.settings?.[file.name]} onSettingsChange={save} />
       )}
     </Suspense>
   )
@@ -187,7 +201,11 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   const tabs = song.files.filter((f) => fileKind(f.name) !== 'video')
   const video = song.files.find((f) => fileKind(f.name) === 'video')
   const labels = tabLabels(song.name, tabs.map((t) => t.name))
-  const [tabIndex, setTabIndex] = useState(0)
+  const [tabIndex, setTabIndexState] = useState(() => Math.max(0, tabs.findIndex((t) => t.name === song.tab)))
+  const setTabIndex = (i: number) => {
+    setTabIndexState(i)
+    updateSong(song, () => ({ tab: tabs[i].name })).catch(() => {})
+  }
   const tab = tabs[tabIndex]
   const hasVideo = !!video || !!song.youtubeUrl
   const youtube = useMemo(() => (song.youtubeUrl ? parseYouTube(song.youtubeUrl) : undefined), [song.youtubeUrl])
@@ -197,7 +215,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
 
   const [stacked, setStacked] = useState(false)
   const layout: Layout = stacked ? 'stacked' : 'side'
-  const [splits, setSplits] = useState(() => ({ side: storedSplit('side'), stacked: storedSplit('stacked') }))
+  const [splits, setSplits] = useState(() => ({ side: storedSplit(song, 'side'), stacked: storedSplit(song, 'stacked') }))
   const split = splits[layout]
   const [dragging, setDragging] = useState(false)
   const lastDown = useRef(-Infinity)
@@ -245,7 +263,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
 
   const setSplit = (value: number) => setSplits((s) => ({ ...s, [layout]: value }))
   // Enregistré en fin de geste seulement, pas à chaque mouvement.
-  const saveSplit = (value: number) => localStorage.setItem(`split-${layout}`, String(value))
+  const saveSplit = (value: number) => updateSong(song, () => ({ split: { ...splits, [layout]: value } })).catch(() => {})
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0) return
@@ -258,6 +276,12 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     lastDown.current = event.timeStamp
     event.currentTarget.setPointerCapture(event.pointerId)
     setDragging(true)
+  }
+
+  function onPointerUp() {
+    if (!dragging) return
+    setDragging(false)
+    saveSplit(split)
   }
 
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -365,12 +389,8 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
               aria-valuemax={maxSplit}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
-              onPointerUp={() => {
-                if (!dragging) return
-                setDragging(false)
-                saveSplit(split)
-              }}
-              onPointerCancel={() => setDragging(false)}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
               onKeyDown={(event) => {
                 const value = keySplit(event.key, split, defaultSplit[layout])
                 if (value === undefined) return

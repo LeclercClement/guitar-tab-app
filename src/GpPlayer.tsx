@@ -2,7 +2,7 @@
 // (fiche étape 7). Chargé à la demande depuis SongView.
 import { useEffect, useId, useRef, useState } from 'react'
 import { AlphaTabApi, LayoutMode, PlayerMode, ScrollMode, StaveProfile, synth, type model } from '@coderline/alphatab'
-import { bpm, defaultTrack, leavesLoop, placeBar, stepScale, type BarLoop } from './gp.ts'
+import { bpm, defaultTrack, fitGpSettings, leavesLoop, placeBar, stepScale, type BarLoop, type GpSettings } from './gp.ts'
 import { activate, activeOwner, commonKey, speeds, speedText, stepSpeed, tip, type ActiveDetail } from './player.ts'
 import { Icon } from './VideoPlayer.tsx'
 
@@ -13,9 +13,14 @@ const trackName = (t: model.Track) => t.name.trim() || `Piste ${t.index + 1}`
 interface Props {
   url: string
   onError: (kind: 'unreadable' | 'empty') => void
+  settings?: Partial<GpSettings>
+  onSettingsChange?: (settings: GpSettings) => void
 }
 
-export default function GpPlayer({ url, onError }: Props) {
+export default function GpPlayer({ url, onError, settings, onSettingsChange }: Props) {
+  // Vitesse et taille retrouvées dès le premier affichage ; piste, muet / solo et boucle à la lecture de la partition.
+  const [initial] = useState(() => fitGpSettings(settings, 0, 0, 0))
+  const startAtA = useRef(false) // boucle retrouvée active : curseur posé sur A au premier dessin
   const scrollRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const apiRef = useRef<AlphaTabApi>(null)
@@ -30,8 +35,8 @@ export default function GpPlayer({ url, onError }: Props) {
   const [sound, setSound] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [playing, setPlaying] = useState(false)
   const [bar, setBar] = useState(0)
-  const [speed, setSpeed] = useState(100)
-  const [scale, setScale] = useState(100)
+  const [speed, setSpeed] = useState(initial.speed)
+  const [scale, setScale] = useState(initial.scale)
   const [loop, setLoop] = useState<BarLoop>({})
   const [looping, setLooping] = useState(false)
   const [rendered, setRendered] = useState(0) // la surbrillance de la boucle attend le dessin de la partition
@@ -61,7 +66,7 @@ export default function GpPlayer({ url, onError }: Props) {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     const at = new AlphaTabApi(hostRef.current!, {
       core: { fontDirectory: `${base}alphatab/font/` },
-      display: { layoutMode: LayoutMode.Page, staveProfile: StaveProfile.Tab },
+      display: { layoutMode: LayoutMode.Page, staveProfile: StaveProfile.Tab, scale: initial.scale / 100 },
       player: {
         playerMode: PlayerMode.EnabledSynthesizer,
         soundFont: `${base}alphatab/soundfont/sonivox.sf3`,
@@ -75,13 +80,21 @@ export default function GpPlayer({ url, onError }: Props) {
     let loading = false // load() lit la partition d'un coup : une erreur pendant ce temps vient d'elle
     at.scoreLoaded.on((s) => {
       if (!s.tracks.length) return onError('empty')
-      const i = defaultTrack(s.tracks)
+      const fit = fitGpSettings(settings, s.tracks.length, s.masterBars.length, defaultTrack(s.tracks))
       setScore(s)
-      setShown(i)
-    setRendered(0) // la boucle attend le dessin de la nouvelle piste
-      setMute(s.tracks.map(() => false))
-      setSolo(s.tracks.map(() => false))
-      at.renderTracks([s.tracks[i]])
+      setShown(fit.track)
+      setRendered(0) // la boucle attend le dessin de la nouvelle piste
+      setMute(fit.mute)
+      setSolo(fit.solo)
+      setLoop(fit.loop)
+      setLooping(fit.looping)
+      startAtA.current = fit.looping
+      at.playbackSpeed = fit.speed / 100
+      s.tracks.forEach((t, i) => {
+        if (fit.mute[i]) at.changeTrackMute([t], true)
+        if (fit.solo[i]) at.changeTrackSolo([t], true)
+      })
+      at.renderTracks([s.tracks[fit.track]])
     })
     at.error.on(() => (loading ? onError('unreadable') : setSound('failed')))
     at.playerReady.on(() => setSound((s) => (s === 'failed' ? s : 'ready')))
@@ -151,8 +164,20 @@ export default function GpPlayer({ url, onError }: Props) {
     at.highlightPlaybackRange(bars[loop.a!].voices[0].beats[0], bars[loop.b!].voices[0].beats.at(-1)!)
     at.playbackRange = looping ? { startTick: barTicks(loop.a!).startTick, endTick: barTicks(loop.b!).endTick } : null
     at.isLooping = looping
+    if (startAtA.current && sound !== 'loading') {
+      startAtA.current = false
+      at.tickPosition = barTicks(loop.a!).startTick
+      setBar(loop.a!)
+      at.scrollToCursor()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loop, looping, rendered, sound])
+
+  // Enregistrés à chaque changement, une fois la partition lue (l'écran du morceau ignore une valeur identique).
+  useEffect(() => {
+    if (ready) onSettingsChange?.({ speed, scale, track: shown, mute, solo, loop, looping })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, speed, scale, shown, mute, solo, loop, looping])
 
   useEffect(() => {
     const onActive = ({ detail }: CustomEvent<ActiveDetail>) => {

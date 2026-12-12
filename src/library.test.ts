@@ -244,3 +244,21 @@ test('réimport : les repères du morceau existant sont conservés', () => {
   expect(importedSong(group, old, [], undefined).markers).toEqual([{ time: 12, name: 'Intro' }])
   expect(importedSong(group, undefined, [], undefined).markers).toBeUndefined()
 })
+
+test('réimport : les réglages restent, sauf ceux des fichiers disparus', () => {
+  const group = { id: 'Eagles/Solo', artist: 'Eagles', name: 'Solo', tabs: [] }
+  const file = { name: 'solo.pdf', size: 1, lastModified: 1, type: '' }
+  const old: Song = {
+    ...group,
+    files: [],
+    importedAt: 0,
+    split: { side: 60, stacked: 40 },
+    tab: 'solo.pdf',
+    settings: { 'solo.pdf': { zoom: 2 }, 'ancien.gp': { speed: 50 }, 'youtube.txt': { speed: 75 } },
+  }
+  const song = importedSong(group, old, [file], undefined)
+  expect(song.settings).toEqual({ 'solo.pdf': { zoom: 2 } })
+  expect(song.split).toEqual({ side: 60, stacked: 40 })
+  expect(song.tab).toBe('solo.pdf')
+  expect(importedSong(group, old, [], 'https://youtu.be/x').settings).toEqual({ 'youtube.txt': { speed: 75 } })
+})

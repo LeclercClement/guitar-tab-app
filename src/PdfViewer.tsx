@@ -63,9 +63,22 @@ function Page({ page, width, height, draw, label }: { page: PDFPageProxy; width:
   return <div ref={ref} className="pdf-page" role="img" aria-label={label} style={{ width, height }} />
 }
 
-export default function PdfViewer({ url, pageKeys }: { url: string; pageKeys: boolean }) {
+interface Props {
+  url: string
+  pageKeys: boolean
+  zoom?: number // zoom retrouvé à l'ouverture (étape 8)
+  onZoomChange?: (zoom: number) => void
+}
+
+export default function PdfViewer({ url, pageKeys, zoom: savedZoom, onZoomChange }: Props) {
   const [state, setState] = useState<{ pages?: PDFPageProxy[]; ratios?: number[]; error?: 'password' | 'broken' }>({})
-  const [zoom, setZoom] = useState(1)
+  const [zoom, setZoom] = useState(() => clampZoom(Number(savedZoom) || 1))
+  const pinching = useRef(false)
+  // Enregistré à chaque changement, en fin de geste pour le pincement.
+  useEffect(() => {
+    if (!pinching.current) onZoomChange?.(zoom)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom])
   const [view, setView] = useState({ width: 0, height: 0, top: 0, scrollHeight: 0 })
   const [message, setMessage] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -76,12 +89,14 @@ export default function PdfViewer({ url, pageKeys }: { url: string; pageKeys: bo
   const layout = layoutPages(ratios, pageWidth)
   const layoutRef = useRef(layout)
   const zoomRef = useRef(zoom)
+  const onZoomChangeRef = useRef(onZoomChange)
   const zoomToRef = useRef(zoomTo)
   const keyRef = useRef(onKey)
   // Dernières valeurs pour les écouteurs posés une seule fois.
   useLayoutEffect(() => {
     layoutRef.current = layout
     zoomRef.current = zoom
+    onZoomChangeRef.current = onZoomChange
     zoomToRef.current = zoomTo
     keyRef.current = onKey
   })
@@ -173,6 +188,7 @@ export default function PdfViewer({ url, pageKeys }: { url: string; pageKeys: bo
     const onStart = (e: Event) => {
       e.preventDefault()
       start = zoomRef.current
+      pinching.current = true
     }
     const onChange = (e: Event) => {
       e.preventDefault()
@@ -185,7 +201,9 @@ export default function PdfViewer({ url, pageKeys }: { url: string; pageKeys: bo
     }
     const onEnd = (e: Event) => {
       e.preventDefault()
+      pinching.current = false
       announce(zoomRef.current)
+      onZoomChangeRef.current?.(zoomRef.current)
     }
     el.addEventListener('gesturestart', onStart)
     el.addEventListener('gesturechange', onChange)

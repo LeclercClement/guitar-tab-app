@@ -31,6 +31,9 @@ import {
   stepSpeed,
   tip,
   type Loop,
+  fitVideoSettings,
+  nearestSpeed,
+  type VideoSettings,
 } from './player.ts'
 import { buffering, ended, loadYouTubeApi, playing as ytPlaying, youtubeMedia, youtubeSpeeds, type YouTubePlayer } from './youtube.ts'
 
@@ -85,9 +88,13 @@ interface Props {
   markers?: Marker[]
   onMarkersChange?: (markers: Marker[]) => Promise<unknown>
   controlRef?: { current: PlayerControl | null }
+  settings?: Partial<VideoSettings>
+  onSettingsChange?: (settings: VideoSettings) => void
 }
 
-export default function VideoPlayer({ src, youtube, onError, markers: initialMarkers = [], onMarkersChange, controlRef }: Props) {
+export default function VideoPlayer({ src, youtube, onError, markers: initialMarkers = [], onMarkersChange, controlRef, settings, onSettingsChange }: Props) {
+  // Réglages retrouvés dès le premier affichage (valeurs initiales, pas un effet après coup).
+  const [saved] = useState(() => fitVideoSettings(youtube ? { ...settings, semis: 0, cents: 0 } : settings))
   const rootRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const ytRef = useRef<{ player: YouTubePlayer; media: Media }>(null)
@@ -97,8 +104,8 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const popoverId = useId()
   const pitchPopoverRef = useRef<HTMLDivElement>(null)
   const pitchPopoverId = useId()
-  const [semis, setSemis] = useState(0)
-  const [cents, setCents] = useState(0)
+  const [semis, setSemis] = useState(saved.semis)
+  const [cents, setCents] = useState(saved.cents)
   const [pitchFailed, setPitchFailed] = useState(false)
   const markersPopoverRef = useRef<HTMLDivElement>(null)
   const markersPopoverId = useId()
@@ -110,9 +117,9 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const [duration, setDuration] = useState(NaN)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState(100)
-  const [loop, setLoop] = useState<Loop>({})
-  const [looping, setLooping] = useState(false)
+  const [speed, setSpeed] = useState(saved.speed)
+  const [loop, setLoop] = useState<Loop>(saved.loop)
+  const [looping, setLooping] = useState(saved.looping)
   const [fullscreen, setFullscreen] = useState(false)
   const [message, setMessage] = useState('')
   const [ytReady, setYtReady] = useState(false)
@@ -141,6 +148,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     let player: YouTubePlayer | undefined
     let timer = 0
     let active = true
+    let known = false // durée connue
     loadYouTubeApi().then(
       (YT) => {
         if (!active) return
@@ -149,15 +157,23 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
         player = new YT.Player(host, {
           videoId: youtube.id,
           host: 'https://www.youtube-nocookie.com',
-          playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, iv_load_policy: 3, fs: 0, start: Math.floor(youtube.start) },
+          playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, iv_load_policy: 3, fs: 0, start: Math.floor(saved.looping ? saved.loop.a! : youtube.start) },
           events: {
             onReady: ({ target }) => {
               target.getIframe().title = 'Vidéo YouTube'
               setYtReady(true)
               ytRef.current = { player: target, media: youtubeMedia(target) }
-              setSpeedList(youtubeSpeeds(target.getAvailablePlaybackRates()))
+              const list = youtubeSpeeds(target.getAvailablePlaybackRates())
+              setSpeedList(list)
+              const rate = nearestSpeed(saved.speed, list)
+              setSpeed(rate)
+              target.setPlaybackRate(rate / 100)
               timer = window.setInterval(() => {
                 const d = target.getDuration()
+                if (d > 0 && !known) {
+                  known = true
+                  dropLoopBeyond(d)
+                }
                 if (d > 0) setDuration(d)
                 const t = target.getCurrentTime()
                 setTime(t)
@@ -197,6 +213,20 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     return () => window.removeEventListener('blur', onBlur)
   }, [isYouTube])
 
+  // Enregistrés à chaque changement (l'écran du morceau ignore une valeur identique) ; jamais à chaque image.
+  useEffect(() => {
+    onSettingsChange?.({ speed, semis, cents, loop, looping })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speed, semis, cents, loop, looping])
+
+  // Durée connue : une boucle retenue qui dépasse la vidéo (réexportée plus courte) est effacée.
+  function dropLoopBeyond(d: number) {
+    const { loop } = loopRef.current
+    if (loop.a === undefined || fitVideoSettings({ loop }, speeds, d).loop.a !== undefined) return
+    setLoop({})
+    setLooping(false)
+  }
+
   function checkLoop(t: number) {
     const { loop, looping } = loopRef.current
     if (looping && loop.b !== undefined && t >= loop.b) video().currentTime = loop.a!
@@ -234,7 +264,8 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     [controlRef],
   )
 
-  // Appelé dans le geste de l'utilisateur : le contexte audio est créé et relancé avant tout `await`.
+  // Peut être appelé hors geste (onLoadedMetadata) : le contexte reste alors suspendu sur Safari,
+  // il est relancé dans togglePlay et à chaque événement `play` de la vidéo.
   function connectAudio() {
     if (audio.current) {
       if (audio.current.ctx.state !== 'running') audio.current.ctx.resume().catch(() => {})
@@ -258,6 +289,9 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     setSemis(s)
     setCents(c)
     setMessage(s || c ? `Hauteur ${spokenPitch(s, c)}.` : "Hauteur d'origine.")
+    applyPitch(s, c)
+  }
+  function applyPitch(s: number, c: number) {
     if (!audio.current && !s && !c) return
     let node
     try {
@@ -536,6 +570,13 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
             onLoadedMetadata={(e) => {
               const v = e.currentTarget
               v.preservesPitch = true
+              // Réglages retrouvés : vitesse, hauteur (le son passe par SoundTouch, relancé au premier Lecture),
+              // et départ à A si la boucle était active (vérifiée ici, la durée étant connue).
+              v.playbackRate = speed / 100
+              applyPitch(semis, cents)
+              const fit = fitVideoSettings({ loop, looping }, speeds, v.duration)
+              if (fit.looping) v.currentTime = fit.loop.a!
+              dropLoopBeyond(v.duration)
               setDuration(v.duration)
             }}
             onDurationChange={(e) => setDuration(e.currentTarget.duration)}
@@ -546,6 +587,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
             onPlay={() => {
               setPlaying(true)
               activate(me, true)
+              if (audio.current && audio.current.ctx.state !== 'running') audio.current.ctx.resume().catch(() => {})
             }}
             onPause={() => setPlaying(false)}
             onEnded={onEnded}

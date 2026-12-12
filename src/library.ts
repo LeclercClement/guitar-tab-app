@@ -16,6 +16,10 @@ export interface Song {
   youtubeUrl?: string
   importedAt: number
   markers?: Marker[] // repères du lecteur vidéo, gardés au réimport
+  // Réglages retrouvés à l'ouverture (étape 8), gardés au réimport.
+  split?: { side: number; stacked: number } // séparation, côte à côte et l'une sous l'autre
+  tab?: string // nom du fichier de la tablature choisie
+  settings?: Record<string, object> // réglages de chaque lecteur, par nom de fichier (« youtube.txt » pour YouTube)
 }
 
 export interface SongGroup {
@@ -114,11 +118,17 @@ export function planImport(group: SongGroup, old: Song | undefined, youtubeUrl: 
   return { all, unchanged, toCopy, stale }
 }
 
-// Morceau enregistré après un import : les fichiers viennent du dossier, les repères posés dans l'appli restent.
+// Morceau enregistré après un import : les fichiers viennent du dossier, les repères et réglages posés dans
+// l'appli restent, sauf les réglages des fichiers disparus.
 export function importedSong(group: SongGroup, old: Song | undefined, files: StoredFile[], youtubeUrl: string | undefined): Song {
   const { id, artist, name } = group
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers }
+  const kept = new Set(files.map((f) => f.name))
+  if (youtubeUrl) kept.add(youtubeSettingsKey)
+  const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings }
 }
+
+export const youtubeSettingsKey = 'youtube.txt'
 
 export function describeSong(song: Song): string {
   const count = (kind: FileKind) => song.files.filter((f) => fileKind(f.name) === kind).length

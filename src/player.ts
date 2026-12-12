@@ -149,3 +149,34 @@ export function commonKey(key: string, event: { shiftKey: boolean; altKey: boole
 
 // Libellé et bulle d'aide avec le raccourci : « Lecture (Espace) ».
 export const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })
+
+// Réglages d'un lecteur vidéo retenus pour son fichier (étape 8). La position de lecture ne l'est pas.
+export interface VideoSettings {
+  speed: number
+  semis: number
+  cents: number
+  loop: Loop
+  looping: boolean
+}
+
+// Vitesse de la liste la plus proche (YouTube en propose moins).
+export const nearestSpeed = (percent: number, list = speeds) =>
+  list.reduce((best, s) => (Math.abs(s - percent) < Math.abs(best - percent) ? s : best))
+
+const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
+
+// Réglages enregistrés rendus applicables : ce qui ne colle plus (vitesse absente, boucle au-delà de la durée,
+// valeur hors bornes, donnée abîmée) est remplacé en silence par la valeur par défaut.
+export function fitVideoSettings(saved: Partial<VideoSettings> | undefined, list = speeds, duration = Infinity): VideoSettings {
+  const { a, b } = saved?.loop ?? {}
+  const validA = typeof a === 'number' && a >= 0 && a < duration
+  const validB = b === undefined || (typeof b === 'number' && b > a! && b <= duration)
+  const loop: Loop = validA && validB ? (b === undefined ? { a } : { a, b }) : {}
+  return {
+    speed: nearestSpeed(num(saved?.speed, 100), list),
+    semis: stepSemitones(Math.round(num(saved?.semis, 0)), 0),
+    cents: stepCents(Math.round(num(saved?.cents, 0) / 5) * 5, 0),
+    loop,
+    looping: saved?.looping === true && loop.b !== undefined,
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { bpm, defaultTrack, leavesLoop, placeBar, stepScale } from './gp.ts'
+import { bpm, defaultTrack, fitGpSettings, leavesLoop, placeBar, stepScale } from './gp.ts'
 
 const track = (isPercussion: boolean, isStringed: boolean) => ({ isPercussion, staves: [{ isStringed }] })
 
@@ -34,4 +34,13 @@ test('leavesLoop : seulement hors de la boucle active', () => {
   expect(leavesLoop({ a: 2, b: 4 }, true, 4)).toBe(false)
   expect(leavesLoop({ a: 2, b: 4 }, false, 7)).toBe(false)
   expect(leavesLoop({ a: 2 }, true, 7)).toBe(false)
+})
+
+test('réglages Guitar Pro retrouvés : ce qui ne colle plus est remplacé par la valeur par défaut', () => {
+  const saved = { speed: 72, scale: 300, track: 1, mute: [true, false], solo: [false, true], loop: { a: 2, b: 5 }, looping: true }
+  expect(fitGpSettings(saved, 2, 10, 0)).toEqual({ ...saved, speed: 70, scale: 200 })
+  const fit = fitGpSettings(saved, 3, 4, 2) // une piste de plus, partition plus courte
+  expect(fit).toMatchObject({ track: 1, mute: [false, false, false], solo: [false, false, false], loop: {}, looping: false })
+  expect(fitGpSettings({ track: 5 }, 2, 10, 1).track).toBe(1)
+  expect(fitGpSettings(undefined, 1, 1, 0)).toEqual({ speed: 100, scale: 100, track: 0, mute: [false], solo: [false], loop: {}, looping: false })
 })

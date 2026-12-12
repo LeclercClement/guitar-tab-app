@@ -25,6 +25,18 @@ async function songsStore<T>(mode: IDBTransactionMode, action: (store: IDBObject
 export const loadSongs = () => songsStore('readonly', (store) => store.getAll() as IDBRequest<Song[]>)
 export const saveSong = (song: Song) => songsStore('readwrite', (store) => store.put(song))
 
+// Seul chemin d'écriture depuis l'écran du morceau (repères, réglages) : `patch` est fusionné, dans une même
+// transaction, avec la version enregistrée la plus récente, puis avec le morceau en mémoire (la liste de l'appli
+// le garde à jour sans recharger). Ainsi un enregistrement de repères n'efface pas un réglage, et l'inverse.
+export async function updateSong(song: Song, patch: (stored: Song) => Partial<Song>) {
+  await songsStore('readwrite', (store) => {
+    const request = store.get(song.id)
+    request.onsuccess = () => request.result && store.put({ ...request.result, ...patch(request.result) })
+    return request
+  })
+  Object.assign(song, patch(song))
+}
+
 type SongPath = Pick<Song, 'artist' | 'name'>
 
 // Un répertoire OPFS par artiste, puis un par morceau. Les noms viennent du système de fichiers ;
