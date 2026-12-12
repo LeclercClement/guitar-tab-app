@@ -31,7 +31,7 @@ Exception : les noms de variables, fonctions et composants restent en anglais, c
 
 ## Règles de code
 
-- Suivre le skill Ponytail : le moins de code qui fait tout le travail, d'abord ce qui existe déjà (code du projet, navigateur, dépendance installée).
+- Suivre le skill Ponytail (copié dans `.claude/skills/`) : le moins de code qui fait tout le travail, d'abord ce qui existe déjà (code du projet, navigateur, dépendance installée).
 - Pas de nouvelle dépendance sans le dire dans la PR, avec la raison.
 - Toute logique non triviale (calcul de boucle, conversion de temps, parsing) a au moins un petit test.
 - Accessibilité et compatibilité Safari / iPad (tactile, cibles de 44 px) ne sont jamais sacrifiées.
