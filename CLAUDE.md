@@ -22,12 +22,12 @@ Exception : les noms de variables, fonctions et composants restent en anglais, c
 
 ## Circuit de travail
 
-1. Une étape de `ROADMAP.md` = une branche `etape/<numero>-<nom-court>` = une PR.
-2. Clément choisit l'étape à lancer. Rien ne démarre sans son accord.
-3. L'agent `developer` réalise l'étape, et seulement elle.
-4. L'agent `reviewer` relit la branche avec `/ponytail-review` et rend ses remarques.
-5. Le `developer` corrige les points « à corriger ». Les autres points sont présentés à Clément, qui décide.
-6. Clément relit, valide chaque commit et merge lui-même. Aucun agent ne merge, ne force-push, ni ne pousse sur `main`.
+1. Clément choisit l'étape de `ROADMAP.md` à lancer. Rien ne démarre sans son accord.
+2. L'agent `developer` réalise l'étape, et seulement elle, directement sur `main`, sans créer de commit.
+3. L'agent `reviewer` relit les modifications non commitées avec `/ponytail-review` et rend ses remarques.
+4. Le `developer` corrige les points « à corriger ». Les autres points sont présentés à Clément, qui décide.
+5. Les modifications sont écrites dans le dépôt local de Clément. Il les voit en direct, les relit, les commite et les pousse lui-même.
+6. Aucun agent ne crée de commit, ne pousse, ne crée de branche ni de PR.
 
 ## Règles de code
 
@@ -38,4 +38,13 @@ Exception : les noms de variables, fonctions et composants restent en anglais, c
 
 ## Commandes
 
-À compléter à l'étape 1 (`npm run dev`, `npm test`, `npm run build`, `npm run lint`).
+- `npm install` : installe les dépendances.
+- `npm run dev` : serveur de développement (http://localhost:5173/guitar-tab-app/).
+- `npm run lint` : vérifie le code avec oxlint (le linter du modèle Vite).
+- `npm test` : lance les tests une fois (Vitest).
+- `npm run build` : vérifie les types et construit le site dans `dist/`.
+- `npm run preview` : sert `dist/` en local pour vérifier le build.
+
+Le déploiement sur GitHub Pages se fait tout seul à chaque push sur `main` (`.github/workflows/deploy.yml`). Les PR lancent lint, tests et build sans déployer.
+
+Réglage à faire une seule fois dans GitHub : Settings > Pages > Source : « GitHub Actions ». Sans lui, le déploiement échoue.

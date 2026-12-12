@@ -1,11 +1,11 @@
 # Feuille de route
 
-Chaque étape est une branche et une PR. Clément lance chaque étape et merge lui-même.
+Clément lance chaque étape. Les modifications sont écrites directement sur `main` dans son dépôt local ; il les relit, les commite et les pousse lui-même.
 
 ## MVP
 
-- [ ] **0. Base du projet** : CLAUDE.md, agents developer et reviewer, Ponytail, feuille de route, modèle de PR.
-- [ ] **1. Squelette** : Vite + React + TypeScript, ESLint, Vitest, déploiement GitHub Pages. Résultat : une page vide en ligne, ouvrable sur iPad.
+- [x] **0. Base du projet** : CLAUDE.md, agents developer et reviewer, Ponytail, feuille de route, modèle de PR.
+- [ ] **1. Squelette** : Vite + React + TypeScript, oxlint, Vitest, déploiement GitHub Pages. Résultat : une page vide en ligne, ouvrable sur iPad.
 - [ ] **2. Google Drive et liste des morceaux** : configuration Google (guidée), connexion dans l'appli, lecture du dossier `Guitare/` et liste des morceaux à choisir.
 - [ ] **3. Écran partagé** : choisir un morceau ouvre sa tablature et sa vidéo côte à côte (ou l'une sous l'autre en portrait), séparation réglable au doigt et à la souris.
 - [ ] **4. Vidéo locale** : vitesse de 25 % à 100 % sans changer la hauteur, boucle A-B, image par image, raccourcis clavier.
