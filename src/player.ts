@@ -52,3 +52,37 @@ export const positionText = (time: number, duration: number) => `${spokenTime(ti
 // Image par image : vise le milieu de l'image voisine (le 0,01 absorbe l'arrondi sur une frontière).
 export const frameTarget = (now: number, f: number, dir: number) =>
   Math.max(0, (Math.floor(now / f + 0.01) + dir + 0.5) * f)
+
+// Hauteur : −12 à +12 demi-tons, réglage fin de −50 à +50 cents par pas de 5.
+export const stepSemitones = (semis: number, step: number) => Math.min(12, Math.max(-12, semis + step))
+export const stepCents = (cents: number, step: number) => Math.min(50, Math.max(-50, cents + 5 * step))
+
+// Signe toujours écrit, vrai signe moins, virgule décimale : « +2 », « −0,3 », « 0 ».
+const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${String(Math.abs(n)).replace('.', ',')}`
+
+// Texte du bouton de la barre : le total en demi-tons, toujours au dixième s'il y a des cents (« +2,2 » pour +2 et +15 cents, « +1,0 » pour +1 et −5 cents).
+export function pitchText(semis: number, cents: number): string {
+  const total = semis * 100 + cents
+  if (!cents) return signed(semis)
+  const tenths = Math.sign(total) * Math.round(Math.abs(total) / 10)
+  return `${tenths > 0 ? '+' : tenths < 0 ? '−' : ''}${(Math.abs(tenths) / 10).toFixed(1).replace('.', ',')}`
+}
+
+const semitoneUnit = (n: number) => (Math.abs(n) > 1 ? 'demi-tons' : 'demi-ton')
+export const semitonesText = (semis: number) => `${signed(semis)} ${semitoneUnit(semis)}`
+export const centsText = (cents: number) => `${signed(cents)} cents`
+
+// Valeur dite : « plus 2 demi-tons », « moins 1 demi-ton, plus 15 cents », « 0 demi-ton ».
+export function spokenPitch(semis: number, cents: number): string {
+  const word = (n: number) => (n > 0 ? 'plus ' : 'moins ') + Math.abs(n)
+  const parts = [semis && `${word(semis)} ${semitoneUnit(semis)}`, cents && `${word(cents)} cents`].filter(Boolean)
+  return parts.length ? parts.join(', ') : '0 demi-ton'
+}
+
+// Aide « capo » (sans tenir compte des cents).
+export function pitchHelp(semis: number): string {
+  const n = Math.abs(semis)
+  if (!semis) return "Son d'origine"
+  if (semis > 0) return `Comme un capo en case ${n}, ou pour jouer en accordage standard une vidéo accordée ${n} ${semitoneUnit(n)} plus bas`
+  return `Pour jouer sans capo une vidéo jouée avec un capo en case ${n}, ou avec une guitare accordée ${n} ${semitoneUnit(n)} plus bas`
+}

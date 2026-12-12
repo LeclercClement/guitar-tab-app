@@ -65,3 +65,77 @@ test('barre de transport : chargement, lecture au clavier, boucle A-B', () => {
   press('ArrowLeft', { shiftKey: true })
   expect(video.currentTime).toBe(82)
 })
+
+// Pas de Web Audio dans jsdom : contexte et SoundTouch simulés.
+const pitch = { value: 0 }
+const { register } = vi.hoisted(() => ({ register: vi.fn(async () => {}) }))
+vi.mock('@soundtouchjs/audio-worklet', () => ({
+  SoundTouchNode: class {
+    static register = register
+    pitchSemitones = pitch
+    connect = (next: unknown) => next
+  },
+}))
+
+test('hauteur : bouton, bulle et raccourcis', async () => {
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      state = 'running'
+      destination = {}
+      resume = async () => {}
+      close = async () => {}
+      createMediaElementSource = () => ({ connect: (next: unknown) => next })
+    },
+  )
+  const { container } = render(<VideoPlayer src="video.mp4" onError={() => {}} />)
+  const video = container.querySelector('video')!
+  Object.defineProperty(video, 'duration', { value: 245 })
+  fireEvent.loadedMetadata(video)
+
+  const button = screen.getByRole('button', { name: 'Hauteur, 0 demi-ton' })
+  fireEvent.click(button)
+  expect(screen.getByText("Son d'origine")).toBeTruthy()
+
+  press('ArrowUp', { shiftKey: true })
+  press('ArrowUp', { shiftKey: true })
+  expect(screen.getByRole('button', { name: 'Hauteur, plus 2 demi-tons' }).textContent).toBe('+2')
+  expect(screen.getByText('Comme un capo en case 2, ou pour jouer en accordage standard une vidéo accordée 2 demi-tons plus bas')).toBeTruthy()
+  press('ArrowUp', { shiftKey: true, altKey: true })
+  expect(screen.getByText('Hauteur plus 2 demi-tons, plus 5 cents.')).toBeTruthy()
+  await vi.waitFor(() => expect(pitch.value).toBe(2.05))
+
+  press('h')
+  expect(screen.getByRole('button', { name: 'Hauteur, 0 demi-ton' })).toBeTruthy()
+  expect(screen.getByText("Hauteur d'origine.")).toBeTruthy()
+  await vi.waitFor(() => expect(pitch.value).toBe(0))
+  vi.unstubAllGlobals()
+})
+
+test('hauteur : échec du changement de hauteur', async () => {
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      state = 'running'
+      destination = {}
+      resume = async () => {}
+      close = async () => {}
+      createMediaElementSource = () => ({ connect: (next: unknown) => next })
+    },
+  )
+  register.mockRejectedValueOnce(new Error('pas de worklet'))
+  pitch.value = 0
+  const { container } = render(<VideoPlayer src="video.mp4" onError={() => {}} />)
+  const video = container.querySelector('video')!
+  Object.defineProperty(video, 'duration', { value: 245 })
+  fireEvent.loadedMetadata(video)
+
+  press('ArrowUp', { shiftKey: true })
+  await screen.findAllByText('Changement de hauteur indisponible sur cet appareil.')
+  const button = screen.getByRole('button', { name: 'Hauteur, 0 demi-ton' }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  press('ArrowUp', { shiftKey: true })
+  expect(screen.getByRole('button', { name: 'Hauteur, 0 demi-ton' })).toBe(button)
+  expect(pitch.value).toBe(0)
+  vi.unstubAllGlobals()
+})

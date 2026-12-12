@@ -1,34 +1,34 @@
 # Fiche UX, étape 4 : lecteur vidéo de travail
 
-**En une phrase** : guitare en main, Clément lance la vidéo, la ralentit, pose A puis B d'un toucher chacun sur le passage à travailler et le laisse tourner en boucle, ou avance image par image pour voir un doigté.
+**En une phrase** : guitare en main, Clément lance la vidéo, la ralentit, pose A puis B d'un toucher chacun sur le passage à travailler et le laisse tourner en boucle, ou avance image par image pour voir un doigté. Il peut aussi transposer le son pour jouer avec ou sans capo.
 
 ## 1. Principe
 
 - Les contrôles natifs (`controls`) disparaissent : une **barre de transport** maison, **sous** la vidéo, dans le panneau vidéo. Elle ne recouvre jamais l'image (le manche reste visible), elle ne se masque jamais, elle ne bouge jamais : mêmes boutons au même endroit, en lecture comme en pause. Un bouton indisponible est grisé (`disabled`), jamais retiré.
 - **Toucher l'image** (ou cliquer dessus) = lecture/pause. C'est la plus grande cible de l'écran : utilisable sans viser, à un mètre.
 - La barre est **toujours sombre** (`color-scheme: dark` sur le panneau, fond `#1c1c1e`, texte blanc, accent `#4da3ff`), comme les lecteurs Apple, en mode clair comme en mode sombre. `<select>` et `<input type="range">` prennent ainsi l'aspect sombre natif.
-- Couleur de la boucle : **jaune système** `#ffd60a` (repère des zones de cycle chez Apple), distincte du bleu de la position.
+- Couleur de la boucle : **jaune système** `#ffd60a` (repère des zones de cycle chez Apple), distincte du bleu de la position. Hauteur modifiée : **orange système** `#ff9f0a`.
 
 ## 2. Disposition (selon la largeur du panneau, par `@container`)
 
 ```
-Panneau ≥ 760 px (portrait iPad, vidéo seule, Mac si le panneau dépasse 760 px) : une rangée de commandes
+Panneau ≥ 800 px (portrait iPad 10,9 pouces et plus, vidéo seule, Mac si le panneau dépasse 800 px) : une rangée de commandes
 ┌──────────────────────────────────────────────────────────────┐
 │                        VIDÉO (contain)                       │  le reste de la hauteur
 ├──────────────────────────────────────────────────────────────┤
 │ 1:23 ━━━━━━━━━━[A▒▒▒▒▒▒▒●▒▒▒B]━━━━━━━━━━━━━━━━━━━━━━━  4:05 │  44 pt
-│ [−] [75 % ▾] [+]    [⇤][−5]  (▶)  [+5][◁|][|▷]    [A][B][⟲][±][⛶] │  64 pt
+│ [−][75 % ▾][+][♮]   [⇤][−5]  (▶)  [+5][◁|][|▷]    [A][B][⟲][±][⛶] │  64 pt
 └──────────────────────────────────────────────────────────────┘
-   vitesse (gauche)        transport (centre)         boucle (droite)
+   vitesse, hauteur [♮] (gauche)  transport (centre)   boucle (droite)
 
-Panneau < 760 px (côte à côte à 50 % sur iPad paysage et sur Mac 1440 px, Split View) : deux rangées. Seuil mesuré : la rangée unique demande 742 px (172 + 310 + 228 + écarts et marges)
+Panneau < 800 px (côte à côte à 50 % sur iPad paysage et sur Mac 1440 px, iPad mini portrait, Split View) : deux rangées. Seuil mesuré : la rangée unique demande 796 px (226 + 310 + 228 + écarts et marges)
 │ 1:23 ━━━━━━[A▒▒▒●▒▒B]━━━━━━━━━━━━ 4:05 │  44 pt
 │      [⇤][−5]  (▶)  [+5][◁|][|▷]        │  64 pt, centrée
-│ [−][75 % ▾][+]         [A][B][⟲][±][⛶] │  44 pt
+│ [−][75 % ▾][+][♮]     [A][B][⟲][±][⛶] │  44 pt
 ```
 
 - Hauteur de barre : 124 pt (une rangée) ou 168 pt (deux), plus 8 pt de marges. La barre ne rétrécit jamais ; la vidéo prend ce qui reste. Si le séparateur réduit le panneau à 25 %, l'image devient petite, mais les commandes restent entières.
-- Panneau étroit (< 440 px, ex. séparateur à 25 %) : on retire dans cet ordre **image par image** (restent au clavier), **plein écran**, puis **− / + de vitesse** (le menu reste). En dernier recours, `flex-wrap` : jamais de débordement caché.
+- Panneau étroit (< 480 px, ex. séparateur à 25 % ; la seconde rangée demande 478 px) : on retire dans cet ordre **image par image** (restent au clavier), **plein écran**, puis **− / + de vitesse** (le menu et le bouton Hauteur restent). Sous 340 px (séparateur à 25 % sur iPad paysage : 295 px), vitesse + Hauteur et la boucle passent sur deux rangées (barre de 212 pt) : accepté, l'image est alors limitée par la largeur et ne perd rien. Jamais de débordement caché.
 - Portrait : inchangé (vidéo en haut, 40 %). Vidéo seule : le panneau prend tout l'écran, barre en bas.
 - Temps en `font-variant-numeric: tabular-nums`, largeur fixe (`min-width: 4ch`) : rien ne bouge quand les chiffres changent.
 
@@ -46,46 +46,69 @@ Panneau < 760 px (côte à côte à 50 % sur iPad paysage et sur Mac 1440 px, Sp
 | **A** / **B** | pose le début / la fin de boucle à la position courante, en lecture comme en pause ; fond jaune 25 % quand posé | 44 pt | A / B |
 | **⟲ Boucle** | active / désactive (`aria-pressed`) ; s'active tout seul quand B est posé | 44 pt | L |
 | **± Ajuster** | ouvre une bulle (`popover`, sous ancrage CSS, au-dessus de la barre) : « A 1:23,4 [−] [+] », « B 1:31,0 [−] [+] » (pas de 0,1 s, boutons 44 pt), bouton « Effacer la boucle » en rouge. La lecture continue pendant le réglage ; toucher ailleurs ou Échap la ferme. Grisé sans A | 44 pt | ⌫ : effacer la boucle |
+| **Hauteur** (52 × 44 pt, largeur fixe) | ouvre la bulle Hauteur (section 3 bis). À 0 : icône diapason blanche. Sinon : la valeur en texte (« +2 », « −1 », « −0,3 » avec réglage fin), orange sur fond orange 25 % | 52 × 44 pt, en bout du groupe vitesse | ⇧↑ / ⇧↓ : ± 1 demi-ton ; ⌥⇧↑ / ⌥⇧↓ : ± 5 cents ; H : hauteur d'origine |
 | **⛶ Plein écran** | `requestFullscreen()` sur le **panneau vidéo** (vidéo + barre), pas sur `<video>` | 44 pt | F ; Échap pour quitter |
 
 **Boucle (fonction pure, testée)** : A et B sont toujours rangés et séparés d'au moins 0,5 s. Poser A après B (ou B avant A) échange les deux, le toucher n'est jamais perdu. Poser B trop près de A : B = A + 0,5 s. Poser B sans A : A = 0. Boucle active : dès que la position atteint B (ou la fin de la vidéo), retour à A, lecture continue. On peut se placer avant A (pour prendre de l'élan) : la lecture rejoint la boucle. Se placer après B renvoie à A ; pour sortir, on désactive la boucle (L). Désactivée, A et B restent affichés en gris.
 **Sans boucle, à la fin** : pause sur la dernière image ; Lecture repart du début.
 **Vitesse** : `preservesPitch = true` posé explicitement, 100 % à l'ouverture d'un morceau (mémoire par morceau : étape 8). Pas au-delà de 100 % (ROADMAP).
 **Plein écran** : bouton présent seulement si `document.fullscreenEnabled` (sinon absent, et la barre n'est pas décalée : il est en bout de groupe). Safari Mac : OK. Safari iPad : l'API marche sur un élément ; dans l'appli installée sur l'écran d'accueil, si elle est refusée, le bouton n'apparaît pas : l'appli n'a déjà plus la barre de Safari, et le séparateur agrandit la vidéo jusqu'à 75 %. En plein écran, marges `env(safe-area-inset-*)` autour de la barre. Le double toucher sur l'image ne fait rien (pas de plein écran natif, qui perdrait nos commandes).
-**Raccourcis** : un seul écouteur sur `window`. Ignorés si ⌘ ou ⌃ est enfoncé (Safari garde ⌘←, ⌘[, ⌘+…), si le focus est dans un champ texte ou un `<select>`, ou si l'événement est déjà traité (`defaultPrevented` : le séparateur garde ses flèches, Début, Fin, Entrée quand il a le focus). Espace fait toujours lecture/pause, même si un bouton de la barre a le focus (les boutons s'activent avec Entrée) ; sinon, après un clic sur A, Espace reposerait A. Chaque raccourci figure dans le `title` du bouton : « Lecture (Espace) ». Échap : ferme la bulle, sinon quitte le plein écran, sinon retour à la liste (comportement de l'étape 3).
+**Raccourcis** : ↑ / ↓ sans ⇧ restent à la vitesse ; avec ⇧ ou ⌥⇧, à la hauteur (mêmes touches sur AZERTY et QWERTY). Un seul écouteur sur `window`. Ignorés si ⌘ ou ⌃ est enfoncé (Safari garde ⌘←, ⌘[, ⌘+…), si le focus est dans un champ texte ou un `<select>`, ou si l'événement est déjà traité (`defaultPrevented` : le séparateur garde ses flèches, Début, Fin, Entrée quand il a le focus). Espace fait toujours lecture/pause, même si un bouton de la barre a le focus (les boutons s'activent avec Entrée) ; sinon, après un clic sur A, Espace reposerait A. Chaque raccourci figure dans le `title` du bouton : « Lecture (Espace) ». Échap : ferme la bulle ouverte, sinon quitte le plein écran, sinon retour à la liste (comportement de l'étape 3).
 **Image par image** : durée d'une image estimée avec `requestVideoFrameCallback` (écart de `mediaTime` entre deux images présentées), sinon 1/30 s. Le même rappel sert à surveiller B à chaque image (`timeupdate` ne passe que 4 fois par seconde : la boucle déborderait jusqu'à 250 ms).
+
+### 3 bis. Hauteur (transposition)
+
+Bulle non modale (`popover`, comme « ± », ancrée au-dessus de la barre, **à gauche**), une seule ouverte à la fois. La lecture continue : on règle en écoutant.
+
+```
+┌ Hauteur ──────────────── [Hauteur d'origine] ┐
+│  [−]       +2 demi-tons        [+]           │  44 pt
+│  Comme un capo en case 2, ou pour jouer…     │  aide, gris clair, 13 pt
+│  Réglage fin   [−]  +15 cents  [+]           │  44 pt
+└──────────────────────────────────────────────┘
+```
+
+- **Plage** : −12 à +12 demi-tons, pas de 1 (au-delà d'une octave le son se dégrade et la guitare n'en a pas besoin). Boutons grisés aux bornes.
+- **Réglage fin** : −50 à +50 cents, pas de 5. Sert à se caler sur une vidéo enregistrée un peu haut ou bas, ou accordée en 432 Hz (−32 cents ≈ −30). Ligne secondaire, sous l'aide.
+- **Affichage** : signe toujours écrit (« +2 », « −1 », « 0 »), vrai signe moins `−`, chiffres tabulaires. Dans la barre, le total en demi-tons, au dixième s'il y a des cents (« −0,3 » pour −30 cents, « +2,2 » pour +2 et +15 cents ; 5 caractères au plus) ; la valeur exacte est dans la bulle et dans l'`aria-label`.
+- **Aide** (32 caractères de large au plus, sur plusieurs lignes, change avec la valeur, sans tenir compte des cents) : 0 → « Son d'origine » ; +n → « Comme un capo en case n, ou pour jouer en accordage standard une vidéo accordée n demi-ton(s) plus bas » ; −n → « Pour jouer sans capo une vidéo jouée avec un capo en case n, ou avec une guitare accordée n demi-ton(s) plus bas ». Vérifié : vidéo en mi♭, guitare en standard → +1.
+- **Remise à 0 en un geste** : « Hauteur d'origine » (en haut à droite, grisé à 0) remet demi-tons **et** cents à 0 ; au clavier, H. Au toucher : un toucher bulle ouverte, deux sinon (comme le menu de vitesse).
+- **État visible** : bouton orange tant que la hauteur ≠ 0, même bulle fermée ; on ne peut pas oublier qu'on a transposé. 0 à l'ouverture d'un morceau (mémoire : étape 8).
+- **Indépendante de la vitesse** : ralentir ne change pas la hauteur, transposer ne change pas la vitesse.
+- **Premier changement** : branchement du son (quelques dizaines de ms, sans indicateur). Ensuite le son peut avoir ~0,1 s de retard sur l'image : acceptable pour jouer ; l'image par image n'est pas touchée.
+- **Échec** (AudioWorklet indisponible) : hauteur ramenée à 0, message dans la bulle « Changement de hauteur indisponible sur cet appareil. », bouton Hauteur grisé ensuite avec ce texte en `title`. La vidéo et le son d'origine continuent.
 
 ## 4. États
 
-- **Chargement** : barre visible tout de suite, commandes grisées, temps « –:–– » ; « Chargement… » sur l'image au-delà de 0,5 s (existant).
+- **Chargement** : barre visible tout de suite, commandes grisées (Hauteur comprise), temps « –:–– » ; « Chargement… » sur l'image au-delà de 0,5 s (existant).
 - **Erreur / fichier introuvable** : message de l'étape 3 à la place de la vidéo **et** de la barre (rien à commander).
 - **Pas de vidéo locale, lien YouTube** : emplacement de l'étape 3, inchangé (étape 5).
 - **Hors connexion** : rien de particulier, la vidéo est sur l'appareil.
 
 ## 5. Textes et accessibilité
 
-- Libellés : « Lecture » / « Pause » (le libellé change, pas d'`aria-pressed`), « Reculer de 5 secondes », « Avancer de 5 secondes », « Image précédente », « Image suivante », « Revenir au début de la boucle » / « Revenir au début », « Position », « Vitesse », « Ralentir », « Accélérer », « Poser le début de boucle (A) », « Poser la fin de boucle (B) », « Boucle », « Ajuster la boucle », « Début de boucle », « Fin de boucle », « Effacer la boucle », « Plein écran » / « Quitter le plein écran ».
+- Libellés : « Lecture » / « Pause » (le libellé change, pas d'`aria-pressed`), « Reculer de 5 secondes », « Avancer de 5 secondes », « Image précédente », « Image suivante », « Revenir au début de la boucle » / « Revenir au début », « Position », « Vitesse », « Ralentir », « Accélérer », « Poser le début de boucle (A) », « Poser la fin de boucle (B) », « Boucle », « Ajuster la boucle », « Début de boucle », « Fin de boucle », « Effacer la boucle », « Plein écran » / « Quitter le plein écran », « Hauteur, plus 2 demi-tons » (bouton de la barre, valeur dite en toutes lettres), « Baisser d'un demi-ton », « Monter d'un demi-ton », « Baisser de 5 cents », « Monter de 5 cents », « Hauteur d'origine ».
 - Barre de position : `aria-valuetext` « 1 minute 23 sur 4 minutes 5 » (fonction pure testée : « 45 secondes », « 1 minute », « 1 heure 2 minutes 3 »). Vitesse : « 75 % » (espace fine insécable).
-- Zone `aria-live="polite"` invisible : « Début de boucle à 1 minute 23. », « Fin de boucle à 1 minute 31. Boucle activée. », « Boucle désactivée. », « Boucle effacée. », « Vitesse 75 %. » (raccourcis seulement).
+- Zone `aria-live="polite"` invisible : « Début de boucle à 1 minute 23. », « Fin de boucle à 1 minute 31. Boucle activée. », « Boucle désactivée. », « Boucle effacée. », « Vitesse 75 %. » (raccourcis seulement), « Hauteur plus 2 demi-tons. », « Hauteur moins 1 demi-ton, plus 15 cents. », « Hauteur d'origine. » (raccourcis et boutons de la bulle), « Changement de hauteur indisponible sur cet appareil. »
 - Icônes SVG au trait de 24 pt, `aria-hidden`. La boucle se lit sans la couleur : lettres A et B sur les repères, état du bouton ⟲.
-- Contraste : blanc sur `#1c1c1e` 16:1, jaune `#ffd60a` 13:1, `#4da3ff` 6,6:1. Aucune animation ; la barre ne s'affiche ni ne se masque.
+- Contraste : blanc sur `#1c1c1e` 16:1, jaune `#ffd60a` 13:1, `#4da3ff` 6,6:1, orange `#ff9f0a` 8,4:1 (5:1 sur son fond 25 %). Aucune animation ; la barre ne s'affiche ni ne se masque.
 
 ## 6. Règles HIG appliquées
 
 - `hig-patterns` (playing video, going full screen) : commandes de lecture familières, plein écran choisi par l'utilisateur, le contenu passe avant les contrôles ; adaptation : contrôles **permanents** et hors image, car les mains sont sur la guitare.
-- `hig-components-controls` (sliders, steppers, toggles) et `hig-components-menus` (pop-up buttons) : barre de position glissable, vitesse en pas réguliers plus menu de valeurs, interrupteur de boucle à état visible.
-- `hig-components-presentation` (popovers) : réglage fin dans une bulle non modale, fermée en touchant ailleurs.
+- `hig-components-controls` (sliders, steppers, toggles) et `hig-components-menus` (pop-up buttons) : barre de position glissable, vitesse en pas réguliers plus menu de valeurs, interrupteur de boucle à état visible ; hauteur en stepper borné, valeur toujours affichée.
+- `hig-components-presentation` (popovers) : réglage fin de la boucle et hauteur dans des bulles non modales, fermées en touchant ailleurs.
 - `hig-inputs` (touch, keyboards, pointing devices) : cibles de 44 pt (64 pour la principale), aucun geste maison, raccourcis à une touche sans ⌘ pour ne pas gêner Safari, Espace = lecture comme dans QuickTime.
-- `hig-foundations` (color, dark mode, accessibility, layout, motion) : couleurs système, contrastes, libellés, zones sûres en plein écran, pas d'animation.
+- `hig-foundations` (color, dark mode, accessibility, layout, motion) : couleurs système (orange = réglage actif, jamais seul porteur de l'information : la valeur est écrite), contrastes, libellés, zones sûres en plein écran, pas d'animation.
 - `hig-platforms` (iPadOS, macOS) : disposition selon la largeur du panneau (Split View, fenêtre étroite), clavier complet sur Mac.
 
 ## 7. Compatibilité (à vérifier sur l'appareil)
 
-`preservesPitch` est standard dans Safari récent ; la qualité du son très ralenti, surtout sous 50 %, n'est pas vérifiable d'ici : à écouter sur iPad et Mac. `requestVideoFrameCallback` : Safari 15.4+. Fullscreen API sur un élément : Safari Mac et iPad ; à tester dans l'appli installée.
+`preservesPitch` est standard dans Safari récent ; la qualité du son très ralenti, surtout sous 50 %, n'est pas vérifiable d'ici : à écouter sur iPad et Mac. `requestVideoFrameCallback` : Safari 15.4+. Fullscreen API sur un élément : Safari Mac et iPad ; à tester dans l'appli installée. Hauteur : le son passe par Web Audio ; sur iPad, `navigator.audioSession.type = 'playback'` **avant** le branchement, sinon le mode silencieux coupe le son (à vérifier interrupteur/Centre de contrôle). Retard du son et qualité à ±7 demi-tons et au ralenti combiné : à écouter. Si la vidéo est jouée depuis une autre origine, `createMediaElementSource` donnerait du silence : ici les fichiers sont locaux (OPFS), donc pas de souci.
 
 ## 8. Écarté ou plus tard
 
-Au-delà de 100 %, miroir horizontal, pause ou décompte entre deux tours, zoom sur le manche, plusieurs boucles nommées (avec l'étape 8), gestes sur l'image (double toucher ±5 s), écran maintenu allumé (Screen Wake Lock), Image dans l'image, AirPlay, commandes de l'écran verrouillé, préréglages de vitesse au chiffre.
+Au-delà de 100 %, miroir horizontal, pause ou décompte entre deux tours, zoom sur le manche, plusieurs boucles nommées (avec l'étape 8), gestes sur l'image (double toucher ±5 s), écran maintenu allumé (Screen Wake Lock), Image dans l'image, AirPlay, commandes de l'écran verrouillé, préréglages de vitesse au chiffre. Hauteur : au-delà de ±12, détection et affichage de la tonalité (« Do → Ré »), accordeur intégré, séparation des pistes (façon Moises), hauteur pour YouTube (l'iframe ne donne pas accès au son), mémoire par morceau (étape 8).
 
 ## 9. Décisions à faire valider par Clément
 
@@ -96,3 +119,4 @@ Au-delà de 100 %, miroir horizontal, pause ou décompte entre deux tours, zoom 
 5. Boucle : B active la boucle ; se placer après B renvoie à A. Pas de pause entre deux tours pour l'instant.
 6. Miroir écarté (à reprendre si les vidéos sont filmées face à vous).
 7. Plein écran du panneau seulement si le navigateur l'autorise, sinon pas de bouton.
+8. Hauteur dans une bulle (bouton de 52 pt en bout du groupe vitesse, orange quand ≠ 0) : −12…+12 demi-tons et réglage fin ±50 cents ; aide « capo » ; ⇧↑ / ⇧↓, ⌥⇧↑ / ⌥⇧↓, H. Seuils de la barre relevés à 800 et 480 px (l'iPad mini en portrait passe à deux rangées).

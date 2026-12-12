@@ -1,6 +1,33 @@
 // Lecteur vidéo de travail : barre de transport maison sous l'image (vitesse, boucle A-B, image par image, raccourcis).
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { formatTime, frameTarget, placeLoopPoint, positionText, speeds, speedText, spokenTime, stepSpeed, type Loop } from './player.ts'
+import processorUrl from '@soundtouchjs/audio-worklet/processor?url'
+import {
+  centsText,
+  formatTime,
+  frameTarget,
+  pitchHelp,
+  pitchText,
+  placeLoopPoint,
+  positionText,
+  semitonesText,
+  speeds,
+  speedText,
+  spokenPitch,
+  spokenTime,
+  stepCents,
+  stepSemitones,
+  stepSpeed,
+  type Loop,
+} from './player.ts'
+
+// Safari 17+ : sans le type « playback », le mode silencieux de l'iPad coupe le son passé par Web Audio.
+declare global {
+  interface Navigator {
+    audioSession?: { type: string }
+  }
+}
+
+const pitchFailure = 'Changement de hauteur indisponible sur cet appareil.'
 
 function Icon({ children }: { children: ReactNode }) {
   return (
@@ -30,6 +57,13 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
   const videoRef = useRef<HTMLVideoElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const popoverId = useId()
+  const pitchPopoverRef = useRef<HTMLDivElement>(null)
+  const pitchPopoverId = useId()
+  const [semis, setSemis] = useState(0)
+  const [cents, setCents] = useState(0)
+  const [pitchFailed, setPitchFailed] = useState(false)
+  // Son branché sur SoundTouch au premier changement de hauteur, une seule fois par élément vidéo.
+  const audio = useRef<{ ctx: AudioContext; node: Promise<AudioParam> }>(null)
   const [duration, setDuration] = useState(NaN)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -76,6 +110,51 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
     return () => v.cancelVideoFrameCallback(id)
   }, [])
 
+  useEffect(() => () => void audio.current?.ctx.close().catch(() => {}), [])
+
+  // Appelé dans le geste de l'utilisateur : le contexte audio est créé et relancé avant tout `await`.
+  function connectAudio() {
+    if (audio.current) {
+      if (audio.current.ctx.state !== 'running') audio.current.ctx.resume().catch(() => {})
+      return audio.current.node
+    }
+    if (navigator.audioSession) navigator.audioSession.type = 'playback'
+    const ctx = new AudioContext()
+    ctx.resume().catch(() => {})
+    const node = (async () => {
+      const { SoundTouchNode } = await import('@soundtouchjs/audio-worklet')
+      await SoundTouchNode.register(ctx, processorUrl)
+      const st = new SoundTouchNode({ context: ctx })
+      ctx.createMediaElementSource(video()).connect(st).connect(ctx.destination)
+      return st.pitchSemitones // la vitesse reste sur la vidéo (preservesPitch) : playbackRate du nœud à 1
+    })()
+    audio.current = { ctx, node }
+    return node
+  }
+
+  function changePitch(s: number, c: number) {
+    setSemis(s)
+    setCents(c)
+    setMessage(s || c ? `Hauteur ${spokenPitch(s, c)}.` : "Hauteur d'origine.")
+    if (!audio.current && !s && !c) return
+    let node
+    try {
+      node = connectAudio()
+    } catch {
+      node = Promise.reject() // pas de Web Audio
+    }
+    node.then(
+      (param) => (param.value = s + c / 100),
+      () => {
+        audio.current?.ctx.close().catch(() => {})
+        setSemis(0)
+        setCents(0)
+        setPitchFailed(true)
+        setMessage(pitchFailure)
+      },
+    )
+  }
+
   useEffect(() => {
     const onChange = () => setFullscreen(!!rootRef.current && document.fullscreenElement === rootRef.current)
     const onKeyDown = (event: KeyboardEvent) => keyRef.current(event)
@@ -92,7 +171,12 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
     video().currentTime = clamped
     setTime(clamped)
   }
-  const togglePlay = () => (video().paused ? video().play().catch(() => {}) : video().pause())
+  // Appelé dans un geste : Safari ne relance le contexte audio qu'à ce moment-là.
+  function togglePlay() {
+    if (audio.current && audio.current.ctx.state !== 'running') audio.current.ctx.resume().catch(() => {})
+    if (video().paused) video().play().catch(() => {})
+    else video().pause()
+  }
   const restart = () => seek(looping && hasLoop ? loop.a! : 0)
   function stepFrame(direction: number) {
     video().pause()
@@ -144,6 +228,7 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
     switch (key) {
       case 'Escape':
         if (popoverRef.current?.matches(':popover-open')) popoverRef.current.hidePopover()
+        else if (pitchPopoverRef.current?.matches(':popover-open')) pitchPopoverRef.current.hidePopover()
         else if (fullscreen) document.exitFullscreen().catch(() => {})
         else return // retour à la liste (SongView)
         break
@@ -168,14 +253,25 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
       case '.':
         stepFrame(1)
         break
-      case '-':
       case 'ArrowDown':
+      case 'ArrowUp': {
+        const step = key === 'ArrowUp' ? 1 : -1
+        if (!event.shiftKey) changeSpeed(stepSpeed(speed, step), true)
+        else if (pitchFailed) return
+        else if (event.altKey) changePitch(semis, stepCents(cents, step))
+        else changePitch(stepSemitones(semis, step), cents)
+        break
+      }
+      case '-':
         changeSpeed(stepSpeed(speed, -1), true)
         break
       case '+':
       case '=':
-      case 'ArrowUp':
         changeSpeed(stepSpeed(speed, 1), true)
+        break
+      case 'h':
+        if (pitchFailed) return
+        changePitch(0, 0)
         break
       case 'a':
       case 'b':
@@ -281,6 +377,21 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
               <Icon>
                 <path d="M5 12h14M12 5v14" />
               </Icon>
+            </button>
+            <button
+              className={`pitch-button${semis || cents ? ' changed' : ''}`}
+              aria-label={`Hauteur, ${spokenPitch(semis, cents)}`}
+              title={pitchFailed ? pitchFailure : 'Hauteur (⇧↑ ⇧↓, H : hauteur d’origine)'}
+              popoverTarget={pitchPopoverId}
+              disabled={!ready || pitchFailed}
+            >
+              {semis || cents ? (
+                pitchText(semis, cents)
+              ) : (
+                <Icon>
+                  <path d="M9 3v8a3 3 0 0 0 6 0V3M12 14v7" />
+                </Icon>
+              )}
             </button>
           </div>
 
@@ -390,6 +501,44 @@ export default function VideoPlayer({ src, onError }: { src?: string; onError: (
         <button className="clear-loop" title="Effacer la boucle (⌫)" onClick={clearLoop}>
           Effacer la boucle
         </button>
+      </div>
+
+      <div id={pitchPopoverId} popover="auto" ref={pitchPopoverRef} className="loop-popover pitch-popover">
+        <div className="pitch-head">
+          <strong>Hauteur</strong>
+          <button title="Hauteur d'origine (H)" disabled={!semis && !cents} onClick={() => changePitch(0, 0)}>
+            Hauteur d'origine
+          </button>
+        </div>
+        {pitchFailed && <p>{pitchFailure}</p>}
+        <div className="adjust-row">
+          <button aria-label="Baisser d'un demi-ton" title="Baisser d'un demi-ton (⇧↓)" disabled={pitchFailed || semis <= -12} onClick={() => changePitch(stepSemitones(semis, -1), cents)}>
+            <Icon>
+              <path d="M5 12h14" />
+            </Icon>
+          </button>
+          <span className="pitch-value">{semitonesText(semis)}</span>
+          <button aria-label="Monter d'un demi-ton" title="Monter d'un demi-ton (⇧↑)" disabled={pitchFailed || semis >= 12} onClick={() => changePitch(stepSemitones(semis, 1), cents)}>
+            <Icon>
+              <path d="M5 12h14M12 5v14" />
+            </Icon>
+          </button>
+        </div>
+        <p className="pitch-help">{pitchHelp(semis)}</p>
+        <div className="adjust-row">
+          <span className="pitch-fine">Réglage fin</span>
+          <button aria-label="Baisser de 5 cents" title="Baisser de 5 cents (⌥⇧↓)" disabled={pitchFailed || cents <= -50} onClick={() => changePitch(semis, stepCents(cents, -1))}>
+            <Icon>
+              <path d="M5 12h14" />
+            </Icon>
+          </button>
+          <span className="pitch-value">{centsText(cents)}</span>
+          <button aria-label="Monter de 5 cents" title="Monter de 5 cents (⌥⇧↑)" disabled={pitchFailed || cents >= 50} onClick={() => changePitch(semis, stepCents(cents, 1))}>
+            <Icon>
+              <path d="M5 12h14M12 5v14" />
+            </Icon>
+          </button>
+        </div>
       </div>
 
       <p className="visually-hidden" aria-live="polite">

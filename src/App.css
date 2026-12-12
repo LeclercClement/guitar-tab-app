@@ -721,7 +721,7 @@ p.banner {
   pointer-events: none;
 }
 
-/* Une rangée (vitesse | transport | boucle), deux sous 720 px, moins de boutons sous 440 px */
+/* Une rangée (vitesse | transport | boucle), deux sous 800 px, moins de boutons sous 480 px */
 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -749,7 +749,7 @@ p.banner {
   justify-content: flex-end;
 }
 
-@container (width < 760px) {
+@container (width < 800px) {
   .transport-group {
     order: -1;
     flex-basis: 100%;
@@ -761,7 +761,7 @@ p.banner {
   }
 }
 
-@container (width < 440px) {
+@container (width < 480px) {
   .frame-button,
   .fullscreen-button,
   .speed-step {
@@ -813,6 +813,54 @@ p.banner {
     inset: auto;
     margin: 0 8px 8px;
   }
+}
+
+/* Hauteur : orange tant qu'elle n'est pas d'origine ; sa bulle s'ouvre à gauche */
+.player .pitch-button {
+  width: 52px;
+  margin-inline-start: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.player .pitch-button.changed {
+  background: rgb(255 159 10 / 0.25);
+  color: #ff9f0a;
+}
+
+.player .pitch-button.changed:hover {
+  background: rgb(255 159 10 / 0.35);
+}
+
+@supports (position-area: top) {
+  .pitch-popover {
+    position-area: top span-right;
+  }
+}
+
+.pitch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pitch-value {
+  flex: 1;
+  min-width: 11ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pitch-help {
+  max-width: 32ch;
+}
+
+.pitch-help,
+.pitch-fine {
+  margin: 0;
+  color: #aeaeb2;
+  font-size: 0.8125rem;
 }
 
 .adjust-row {

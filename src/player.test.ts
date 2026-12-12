@@ -1,5 +1,21 @@
 import { expect, test } from 'vitest'
-import { formatTime, frameTarget, placeLoopPoint, positionText, speeds, speedText, spokenTime, stepSpeed } from './player.ts'
+import {
+  centsText,
+  formatTime,
+  frameTarget,
+  pitchHelp,
+  pitchText,
+  placeLoopPoint,
+  positionText,
+  semitonesText,
+  speeds,
+  speedText,
+  spokenPitch,
+  spokenTime,
+  stepCents,
+  stepSemitones,
+  stepSpeed,
+} from './player.ts'
 
 test('vitesse : 25 à 100 % par pas de 5', () => {
   expect(speeds).toHaveLength(16)
@@ -51,4 +67,30 @@ test('image par image : milieu de l’image voisine', () => {
   expect(frameTarget(0.4, f, -1)).toBeCloseTo(0.38)
   expect(frameTarget(0.42, f, 1)).toBeCloseTo(0.46) // au milieu d’une image
   expect(frameTarget(0.42, f, -1)).toBeCloseTo(0.38)
+})
+
+test('hauteur : bornes, textes affichés, dits et aide capo', () => {
+  expect(stepSemitones(12, 1)).toBe(12)
+  expect(stepSemitones(-12, -1)).toBe(-12)
+  expect(stepSemitones(0, -1)).toBe(-1)
+  expect(stepCents(50, 1)).toBe(50)
+  expect(stepCents(-45, -1)).toBe(-50)
+  expect(stepCents(10, 1)).toBe(15)
+  expect(pitchText(0, 0)).toBe('0')
+  expect(pitchText(2, 0)).toBe('+2')
+  expect(pitchText(-1, 0)).toBe('−1')
+  expect(pitchText(0, -30)).toBe('−0,3')
+  expect(pitchText(2, 15)).toBe('+2,2')
+  expect(pitchText(-12, -50)).toBe('−12,5')
+  expect(pitchText(1, -5)).toBe('+1,0')
+  expect(pitchText(-2, 5)).toBe('−2,0')
+  expect(semitonesText(2)).toBe('+2 demi-tons')
+  expect(semitonesText(-1)).toBe('−1 demi-ton')
+  expect(centsText(15)).toBe('+15 cents')
+  expect(spokenPitch(2, 0)).toBe('plus 2 demi-tons')
+  expect(spokenPitch(-1, 15)).toBe('moins 1 demi-ton, plus 15 cents')
+  expect(spokenPitch(0, 0)).toBe('0 demi-ton')
+  expect(pitchHelp(0)).toBe("Son d'origine")
+  expect(pitchHelp(2)).toBe('Comme un capo en case 2, ou pour jouer en accordage standard une vidéo accordée 2 demi-tons plus bas')
+  expect(pitchHelp(-1)).toBe('Pour jouer sans capo une vidéo jouée avec un capo en case 1, ou avec une guitare accordée 1 demi-ton plus bas')
 })
