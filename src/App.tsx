@@ -3,21 +3,25 @@ import './App.css'
 import {
   bySong,
   describeSong,
+  filterSongs,
   formatBytes,
   groupFiles,
   importSummary,
   importedSong,
   missingSongs,
+  nextStatus,
   parseYoutubeUrl,
   planImport,
   plural,
   songHash,
   songIdFromHash,
   songLabel,
+  statusLabel,
   toStoredFile,
   type Song,
+  type StatusFilter,
 } from './library.ts'
-import { clearAll, copyFile, loadSongs, removeFiles, removeSong, saveSong } from './storage.ts'
+import { clearAll, copyFile, loadSongs, removeFiles, removeSong, saveSong, updateSong } from './storage.ts'
 import SongView from './SongView.tsx'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
@@ -31,6 +35,7 @@ const texts = {
   noFolderPicker: 'Ce navigateur ne permet pas de choisir un dossier. Mettez à jour l’iPad vers iPadOS 18.4 ou plus récent.',
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
   wrongFolder: 'Aucun morceau retiré : ce dossier n’a aucun morceau en commun avec l’appli. Vérifiez que vous avez choisi le dossier Guitare.',
+  statusError: 'L’état du morceau n’a pas pu être enregistré.',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
 }
 
@@ -41,6 +46,24 @@ interface Progress {
   totalBytes: number
   current: string
   cancelling?: boolean
+}
+
+const filters: [StatusFilter, string][] = [
+  ['all', 'Tous'],
+  ['todo', 'À travailler'],
+  ['learning', 'En cours'],
+  ['done', 'Terminés'],
+]
+
+// Rond d'état au trait : vide, à moitié plein, plein avec une coche. La forme change, pas seulement la couleur.
+function StatusIcon({ status }: { status: Song['status'] }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" />
+      {status === 'learning' && <path d="M11 1a10 10 0 0 1 0 20z" fill="currentColor" />}
+      {status === 'done' && <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
+  )
 }
 
 const sortSongs = (songs: Song[]) => songs.sort(bySong)
@@ -59,6 +82,13 @@ function App() {
   // Le morceau ouvert vient de l'adresse (#morceau=…) : Précédent, ⌘[ et le rechargement fonctionnent.
   const [openId, setOpenId] = useState(() => songIdFromHash(location.hash))
   const inputRef = useRef<HTMLInputElement>(null)
+  // Recherche et filtre : gardés tant que l'appli est ouverte, jamais enregistrés.
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<StatusFilter>('all')
+  // Morceaux marqués depuis le dernier changement de recherche ou de filtre : ils restent à leur place.
+  const [kept, setKept] = useState<Set<string>>(new Set())
+  const [announce, setAnnounce] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const selectedRef = useRef<HTMLButtonElement>(null)
@@ -140,6 +170,9 @@ function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && openId === null && canPickFolder) {
         event.preventDefault()
         inputRef.current?.click()
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && searchRef.current && openId === null) {
+        event.preventDefault()
+        searchRef.current.focus()
       } else if (event.key === 'Escape' && importing) {
         cancelImport()
       }
@@ -264,6 +297,27 @@ function App() {
     }
   }
 
+  function search(text: string, status = filter) {
+    setQuery(text)
+    setFilter(status)
+    setKept(new Set())
+  }
+
+  async function cycleStatus(song: Song) {
+    const previous = song.status
+    const status = nextStatus(previous)
+    const apply = (value: Song['status']) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, status: value } : s)))
+    apply(status)
+    setKept((ids) => new Set(ids).add(song.id))
+    setAnnounce(`${song.name} : ${statusLabel(status)}.`)
+    try {
+      await updateSong(song, () => ({ status }))
+    } catch {
+      apply(previous)
+      setNotice({ text: texts.statusError, alert: true })
+    }
+  }
+
   function open(song: Song) {
     setSelectedId(song.id)
     localStorage.setItem(selectedKey, song.id)
@@ -281,7 +335,7 @@ function App() {
 
   // Flèches haut et bas pour passer d'une ligne à l'autre.
   function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll('button')]
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.song')]
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
     const next = buttons[index + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : NaN)]
     if (index < 0 || !next) return
@@ -310,7 +364,10 @@ function App() {
   const hasSongs = !!songs?.length
   // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
   const sections: { artist: string; songs: Song[] }[] = []
-  for (const song of songs ?? []) {
+  const shown = songs && filterSongs(songs, query, filter)
+  const visible = songs?.filter((s) => kept.has(s.id) || shown!.includes(s)) ?? []
+  const filtering = !!query.trim() || filter !== 'all'
+  for (const song of visible) {
     if (sections.at(-1)?.artist !== song.artist) sections.push({ artist: song.artist, songs: [] })
     sections.at(-1)!.songs.push(song)
   }
@@ -397,6 +454,45 @@ function App() {
           </section>
         ) : songs === null ? null : hasSongs ? (
           <>
+            <div className="search">
+              <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true">
+                <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M11 11l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <input
+                ref={searchRef}
+                type="search"
+                placeholder="Rechercher un artiste ou un morceau"
+                aria-label="Rechercher un artiste ou un morceau"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && search('')}
+              />
+            </div>
+            <div className="segmented filter" role="radiogroup" aria-label="Afficher">
+              {filters.map(([value, label]) => (
+                <label key={value}>
+                  <input type="radio" name="status-filter" checked={filter === value} onChange={() => search(query, value)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="visually-hidden" aria-live="polite">
+              {announce}
+            </p>
+            {!visible.length && (
+              <section className="empty empty-results">
+                <h2>Aucun morceau ne correspond</h2>
+                <p className="secondary">Essayez un autre nom ou un autre état.</p>
+                <button className="text-button" onClick={() => search('', 'all')}>
+                  Tout afficher
+                </button>
+              </section>
+            )}
             <div onKeyDown={onListKeyDown}>
               {sections.map((section, index) => (
                 <section key={section.artist} className="section">
@@ -408,6 +504,15 @@ function App() {
                       const selected = song.id === selectedId
                       return (
                         <li key={song.id}>
+                          <button
+                            className="status"
+                            data-status={song.status ?? 'todo'}
+                            aria-label={`État : ${statusLabel(song.status)}`}
+                            title={`État : ${statusLabel(song.status)}. Toucher pour passer à ${statusLabel(nextStatus(song.status))}`}
+                            onClick={() => cycleStatus(song)}
+                          >
+                            <StatusIcon status={song.status} />
+                          </button>
                           <button
                             className="song"
                             aria-current={selected || undefined}
@@ -430,7 +535,7 @@ function App() {
               ))}
             </div>
             <footer className="secondary footer">
-              {plural(songs.length, 'morceau', 'morceaux')}
+              {filtering ? `${plural(visible.length, 'morceau', 'morceaux')} sur ${songs.length}` : plural(songs.length, 'morceau', 'morceaux')}
               {usage !== undefined && ` · ${formatBytes(usage)} utilisés`}
             </footer>
           </>

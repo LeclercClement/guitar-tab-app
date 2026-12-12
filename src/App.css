@@ -224,6 +224,67 @@ p.banner {
   border-top: 0.5px solid var(--separator);
 }
 
+.songs li {
+  display: flex;
+}
+
+.status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  color: var(--secondary);
+}
+
+.status:not([data-status='todo']) {
+  color: var(--accent);
+}
+
+.status + .song {
+  padding-left: 0; /* le rond fait office de marge */
+}
+
+.status:focus-visible {
+  outline-offset: -3px;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--secondary);
+}
+
+.search svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px 0 34px;
+  border: none;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px; /* pas de zoom sur iPad */
+}
+
+.segmented.filter {
+  max-width: none;
+  min-height: 44px;
+  margin-bottom: 16px;
+}
+
+.empty.empty-results {
+  margin-top: 0;
+}
+
 .song {
   display: flex;
   align-items: center;
@@ -444,7 +505,7 @@ p.banner {
 
 /* Contrôle segmenté sur une zone large, menu sinon (et toujours au-delà de 3 tablatures) */
 @media (max-width: 599px) {
-  .segmented:not(.metronome-popover .segmented) {
+  .segmented:not(.metronome-popover .segmented, .filter) {
     display: none;
   }
 }

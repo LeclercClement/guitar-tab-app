@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import {
   describeSong,
+  filterSongs,
+  nextStatus,
   formatBytes,
   groupFiles,
   importSummary,
@@ -240,7 +242,8 @@ test('keySplit : pas de 5 %, bornes 25–75, Entrée = défaut', () => {
 
 test('réimport : les repères du morceau existant sont conservés', () => {
   const group = { id: 'Eagles/Solo', artist: 'Eagles', name: 'Solo', tabs: [] }
-  const old: Song = { ...group, files: [], importedAt: 0, markers: [{ time: 12, name: 'Intro' }] }
+  const old: Song = { ...group, files: [], importedAt: 0, markers: [{ time: 12, name: 'Intro' }], status: 'done' }
+  expect(importedSong(group, old, [], undefined).status).toBe('done')
   expect(importedSong(group, old, [], undefined).markers).toEqual([{ time: 12, name: 'Intro' }])
   expect(importedSong(group, undefined, [], undefined).markers).toBeUndefined()
 })
@@ -263,4 +266,21 @@ test('réimport : les réglages restent, sauf ceux des fichiers disparus', () =>
   expect(song.tab).toBe('solo.pdf')
   expect(song.metronome).toEqual({ bpm: 90, accent: true, beats: 3, volume: 0.5 })
   expect(importedSong(group, old, [], 'https://youtu.be/x').settings).toEqual({ 'youtube.txt': { speed: 75 } })
+})
+
+test('nextStatus : À travailler → En cours → Terminé → À travailler', () => {
+  expect(nextStatus(undefined)).toBe('learning')
+  expect(nextStatus('learning')).toBe('done')
+  expect(nextStatus('done')).toBeUndefined()
+})
+
+test('filterSongs : casse et accents ignorés, artiste ou morceau, filtre d’état', () => {
+  const song = (artist: string, name: string, status?: Song['status']): Song => ({ id: `${artist}/${name}`, artist, name, files: [], importedAt: 0, status })
+  const songs = [song('Beyoncé', 'Halo', 'done'), song('Eagles', 'Hotel California', 'learning'), song('Eagles', 'Take It Easy')]
+  const ids = (q: string, f: Parameters<typeof filterSongs>[2] = 'all') => filterSongs(songs, q, f).map((s) => s.name)
+  expect(ids('beyonce')).toEqual(['Halo'])
+  expect(ids(' EAGLES ')).toEqual(['Hotel California', 'Take It Easy'])
+  expect(ids('hôtel')).toEqual(['Hotel California'])
+  expect(ids('', 'todo')).toEqual(['Take It Easy'])
+  expect(ids('eagles', 'done')).toEqual([])
 })

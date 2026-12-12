@@ -22,6 +22,7 @@ export interface Song {
   tab?: string // nom du fichier de la tablature choisie
   settings?: Record<string, object> // réglages de chaque lecteur, par nom de fichier (« youtube.txt » pour YouTube)
   metronome?: MetronomeSettings
+  status?: 'learning' | 'done' // absent : À travailler
 }
 
 export interface SongGroup {
@@ -127,7 +128,23 @@ export function importedSong(group: SongGroup, old: Song | undefined, files: Sto
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings, metronome: old?.metronome }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings, metronome: old?.metronome, status: old?.status }
+}
+
+// État de travail : le rond de la liste passe à l'état suivant à chaque toucher.
+export type Status = Song['status']
+export type StatusFilter = 'all' | 'todo' | 'learning' | 'done'
+export const statusLabel = (status: Status) => (status === 'done' ? 'Terminé' : status === 'learning' ? 'En cours' : 'À travailler')
+export const nextStatus = (status: Status): Status => (status === undefined ? 'learning' : status === 'learning' ? 'done' : undefined)
+
+const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('fr')
+
+// Recherche dans l'artiste ou le nom, sans tenir compte des majuscules ni des accents, puis filtre d'état.
+export function filterSongs(songs: Song[], query: string, filter: StatusFilter): Song[] {
+  const q = fold(query.trim())
+  return songs.filter(
+    (s) => (filter === 'all' || (s.status ?? 'todo') === filter) && (fold(s.artist).includes(q) || fold(s.name).includes(q)),
+  )
 }
 
 export const youtubeSettingsKey = 'youtube.txt'

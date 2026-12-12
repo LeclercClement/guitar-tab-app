@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadSongs, removeSong } from './storage.ts'
+import { loadSongs, removeSong, updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
@@ -11,6 +11,7 @@ vi.mock('./storage.ts', () => ({
   removeSong: vi.fn(async () => {}),
   copyFile: vi.fn(async () => {}),
   saveSong: vi.fn(async () => {}),
+  updateSong: vi.fn(async () => {}),
 }))
 
 afterEach(() => {
@@ -133,4 +134,27 @@ test('réimport : un morceau disparu est proposé au retrait, puis retiré', asy
   document.querySelector<HTMLDialogElement>('dialog.confirm[aria-labelledby="remove-title"]')!.close('remove')
   await waitFor(() => expect(removeSong).toHaveBeenCalledWith(gone))
   expect(await screen.findByText(/1 morceau mis à jour, 1 retiré\./)).toBeTruthy()
+})
+
+test('le rond fait passer le morceau à l’état suivant et l’enregistre', async () => {
+  vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song }])
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'État : À travailler' }))
+  expect(screen.getByRole('button', { name: 'État : En cours' })).toBeTruthy()
+  expect(updateSong).toHaveBeenCalledOnce()
+  expect(vi.mocked(updateSong).mock.calls[0][1](song)).toEqual({ status: 'learning' })
+  expect(screen.getByText('Hotel California : En cours.')).toBeTruthy()
+})
+
+test('recherche et filtre d’état, puis « Tout afficher »', async () => {
+  vi.mocked(loadSongs).mockResolvedValueOnce([song, { ...song, id: 'Beyoncé/Halo', artist: 'Beyoncé', name: 'Halo', status: 'done' }])
+  render(<App />)
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Rechercher un artiste ou un morceau' }), { target: { value: 'beyonce' } })
+  expect(screen.queryByRole('button', { name: /Hotel California/ })).toBeNull()
+  expect(screen.getByText(/1 morceau sur 2/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: 'En cours' }))
+  expect(screen.getByRole('heading', { name: 'Aucun morceau ne correspond' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Tout afficher' }))
+  expect(screen.getByRole('button', { name: /Hotel California/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Halo/ })).toBeTruthy()
 })
