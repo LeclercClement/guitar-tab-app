@@ -9,11 +9,13 @@ Application web personnelle pour travailler la guitare : une tablature (PDF ou G
 - Lecteur `<video>` natif pour les vidéos locales (`playbackRate` + `preservesPitch`), API iframe YouTube pour les liens
 - Vitest + Testing Library pour les tests
 - Hébergement : GitHub Pages (dépôt public), déployé par GitHub Actions
-- Stockage : Google Drive (15 Go gratuits)
-- Pas de backend ni de base de données : les fichiers sont dans le Google Drive de Clément, dans un dossier `Guitare/`. L'appli les lit directement depuis le navigateur (connexion Google + API Drive). Le niveau d'accès exact est choisi à l'étape 2, le plus restreint possible.
-- Un morceau = un sous-dossier = une tablature (PDF ou Guitar Pro) + une vidéo (fichier ou lien YouTube). La liste des morceaux et leurs réglages sont dans `Guitare/guitartabapp.json`.
+- Stockage : dans le navigateur. Les fichiers (y compris les vidéos) sont copiés dans l'Origin Private File System (OPFS), et la liste des morceaux et leurs réglages dans IndexedDB.
+- Pas de backend, pas de compte, pas de service tiers : les fichiers ne quittent jamais l'appareil.
+- Import : Clément choisit son dossier `Guitare/` dans iCloud Drive avec le sélecteur de dossier du navigateur (`<input type="file" webkitdirectory>`, Safari macOS, et iPadOS 18.4 et plus). L'appli détecte les fichiers présents et range un morceau par sous-dossier. Pour ajouter des morceaux, il réimporte le dossier : les morceaux déjà connus sont mis à jour, pas dupliqués.
+- Un morceau = un sous-dossier = une tablature (PDF ou Guitar Pro) et/ou une vidéo (fichier ou lien YouTube dans `youtube.txt`). L'affichage s'adapte à ce qui existe (tablature seule, vidéo seule, ou les deux côte à côte).
 - L'utilisateur choisit un morceau dans une liste et tout se met en place. Il n'ouvre jamais les fichiers un par un.
-- Aucun secret dans le dépôt (il est public) : seul l'identifiant client OAuth, qui est public par nature, peut y figurer.
+- Sur iPad, l'appli doit être installée sur l'écran d'accueil (manifeste web) et demander un stockage persistant (`navigator.storage.persist()`) : sinon Safari peut effacer les données après quelques semaines sans utilisation.
+- Chaque appareil (Mac, iPad) a sa propre bibliothèque : l'import se fait sur chacun.
 
 ## Langue
 
@@ -33,7 +35,7 @@ Exception : les noms de variables, fonctions et composants restent en anglais, c
 ## Règles de code
 
 - Suivre le skill Ponytail (copié dans `.claude/skills/`) : le moins de code qui fait tout le travail, d'abord ce qui existe déjà (code du projet, navigateur, dépendance installée).
-- Pas de nouvelle dépendance sans le dire dans la PR, avec la raison.
+- Pas de nouvelle dépendance sans le dire dans le résumé de l'étape, avec la raison.
 - Toute logique non triviale (calcul de boucle, conversion de temps, parsing) a au moins un petit test.
 - Accessibilité et compatibilité Safari / iPad (tactile, cibles de 44 pt) ne sont jamais sacrifiées.
 - Finition type Apple : on suit les Human Interface Guidelines (plugin `apple-hig-skills`, activé dans `.claude/settings.json`).
