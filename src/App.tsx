@@ -61,9 +61,10 @@ const filters: [StatusFilter, string][] = [
   ['todo', 'À travailler'],
   ['learning', 'En cours'],
   ['done', 'Terminés'],
+  ['later', 'Plus tard'],
 ]
 
-// Rond d'état au trait : vide, à moitié plein, plein avec une coche. La forme change, pas seulement la couleur.
+// Rond d'état au trait : vide, à moitié plein, plein avec une coche, horloge (plus tard). La forme change, pas seulement la couleur.
 function StatusIcon({ status, size }: { status: Song['status']; size: number }) {
   const maskId = useId()
   return (
@@ -77,6 +78,7 @@ function StatusIcon({ status, size }: { status: Song['status']; size: number }) 
       )}
       <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" mask={status === 'done' ? `url(#${maskId})` : undefined} />
       {status === 'learning' && <path d="M11 1a10 10 0 0 1 0 20z" fill="currentColor" />}
+      {status === 'later' && <path d="M11 6v5l3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
     </svg>
   )
 }
@@ -630,10 +632,10 @@ function App() {
             <nav className="sidebar" aria-label="Bibliothèque">
               <div className="segmented filter" role="radiogroup" aria-label="Afficher">
                 {filters.map(([value, label]) => (
-                  <label key={value}>
+                  <label key={value} title={label}>
                     <input type="radio" name="status-filter" checked={filter === value} onChange={() => search(query, value)} />
                     {value === 'all' ? <ListIcon /> : <StatusIcon status={value === 'todo' ? undefined : value} size={16} />}
-                    <span>{label}</span>
+                    <span className="filter-label">{label}</span>
                     <span className="count" aria-hidden="true">
                       {filterSongs(songs, query, value).length}
                     </span>

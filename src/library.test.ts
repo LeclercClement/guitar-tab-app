@@ -270,18 +270,20 @@ test('réimport : les réglages restent, sauf ceux des fichiers disparus', () =>
   expect(importedSong(group, old, [], 'https://youtu.be/x').settings).toEqual({ 'youtube.txt': { speed: 75 } })
 })
 
-test('nextStatus : À travailler → En cours → Terminé → À travailler', () => {
+test('nextStatus : À travailler → En cours → Terminé → Plus tard → À travailler', () => {
   expect(nextStatus(undefined)).toBe('learning')
   expect(nextStatus('learning')).toBe('done')
-  expect(nextStatus('done')).toBeUndefined()
+  expect(nextStatus('done')).toBe('later')
+  expect(nextStatus('later')).toBeUndefined()
 })
 
 test('filterSongs : casse et accents ignorés, artiste ou morceau, filtre d’état', () => {
   const song = (artist: string, name: string, status?: Song['status']): Song => ({ id: `${artist}/${name}`, artist, name, files: [], importedAt: 0, status })
-  const songs = [song('Beyoncé', 'Halo', 'done'), song('Eagles', 'Hotel California', 'learning'), song('Eagles', 'Take It Easy')]
+  const songs = [song('Beyoncé', 'Halo', 'done'), song('Eagles', 'Hotel California', 'learning'), song('Eagles', 'Take It Easy'), song('Eagles', 'Desperado', 'later')]
   const ids = (q: string, f: Parameters<typeof filterSongs>[2] = 'all') => filterSongs(songs, q, f).map((s) => s.name)
   expect(ids('beyonce')).toEqual(['Halo'])
-  expect(ids(' EAGLES ')).toEqual(['Hotel California', 'Take It Easy'])
+  expect(ids(' EAGLES ')).toEqual(['Hotel California', 'Take It Easy', 'Desperado'])
+  expect(ids('', 'later')).toEqual(['Desperado'])
   expect(ids('hôtel')).toEqual(['Hotel California'])
   expect(ids('', 'todo')).toEqual(['Take It Easy'])
   expect(ids('eagles', 'done')).toEqual([])
