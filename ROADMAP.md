@@ -13,8 +13,21 @@ Clément lance chaque étape. Les modifications sont écrites directement sur `m
 - [X] **6. PDF** : afficher la tablature PDF du morceau, changer de page, zoomer.
 - [X] **7. Guitar Pro** : afficher la tablature .gp/.gpx du morceau, la jouer avec un curseur, régler le tempo, boucler un passage, choisir les pistes.
 - [x] **8. Réglages par morceau** : l'appli retient la vitesse, les boucles et la disposition de chaque morceau (IndexedDB) et les remet en place à l'ouverture.
-- [ ] **Métronome** : tempo réglable (30 à 250 BPM), accent facultatif sur le 1er temps (2, 3 ou 4 temps), réglages retenus par morceau.
+- [x] **Métronome** : tempo réglable (30 à 250 BPM), accent facultatif sur le 1er temps (2, 3 ou 4 temps), réglages retenus par morceau.
+- [x] **Import amélioré** : réimporter tout le dossier `Guitare/` n'applique que les différences ; les morceaux disparus du dossier sont proposés au retrait.
+- [x] **État des morceaux** : À travailler, En cours, Terminé ; recherche par artiste ou morceau et filtre par état dans la liste.
+- [x] **Sauvegarde des réglages** : exporter un fichier de réglages global et le réimporter avec la bibliothèque (après une suppression de l'appli) ; bannière de rappel quand plusieurs morceaux ont des réglages non sauvegardés.
 - [x] **Mode hors ligne** : l'appli s'ouvre sans réseau (service worker) et propose les nouvelles versions par une bannière.
+- [ ] **Refonte du design « Studio »** : système de design (`docs/ux/design-system.md`), bibliothèque avec barre latérale et cartes, écran du morceau avec barre de lecture flottante, puis fenêtres, menus et états restants.
+
+## Prochaines fonctionnalités
+
+Reprises de `docs/features/features.md`. Clément choisit l'ordre.
+
+- [ ] **Tableau de bord** : pourcentage de morceaux terminés, morceaux terminés par artiste (classement), artiste préféré (le plus de morceaux terminés), artiste « à travailler » (le plus de morceaux pas encore terminés).
+- [ ] **Réglages** : un écran de réglages, dont l'organisation du dossier d'import (par exemple sans niveau artiste, ou d'autres règles de rangement).
+- [ ] **Aperçu au survol** : sur Mac, après environ 2 s de survol d'un morceau qui a une vidéo, un aperçu se joue dans une bulle. Sur iPad (pas de survol), à définir : appui long, ou rien.
+- [ ] **Suggestions** : proposer des vidéos YouTube du même artiste ou similaires, absentes de la bibliothèque. À trancher avant de lancer : la recherche YouTube demande une clé d'API et un appel réseau à un service tiers, ce que CLAUDE.md exclut aujourd'hui (« pas de service tiers »). Variante sans API : un lien qui ouvre une recherche YouTube dans le navigateur.
 
 ## Organisation des fichiers dans iCloud Drive
 

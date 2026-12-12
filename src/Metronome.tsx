@@ -1,5 +1,6 @@
 // Métronome de la barre du morceau : bouton, bulle de réglages, clics programmés sur l'horloge Web Audio.
 import { useEffect, useId, useRef, useState } from 'react'
+import { Icon } from './VideoPlayer.tsx'
 import { beatInterval, clampBpm, isAccented, maxBpm, minBpm, skipMissed, type MetronomeSettings } from './metronome.ts'
 
 // Clic court (50 ms) à l'instant `time` de l'horloge audio, au plus fort sans saturer.
@@ -136,7 +137,9 @@ export default function Metronome({ settings, onChange }: { settings: MetronomeS
         {failed && <p role="alert" className="secondary">Son indisponible sur cet appareil.</p>}
         <div className="metronome-row">
           <button className="icon-button" aria-label="Ralentir" disabled={bpm <= minBpm} onClick={() => set({ bpm: bpm - 1 })}>
-            −
+            <Icon>
+              <path d="M5 12h14" />
+            </Icon>
           </button>
           <label>
             <input
@@ -163,7 +166,9 @@ export default function Metronome({ settings, onChange }: { settings: MetronomeS
             BPM
           </label>
           <button className="icon-button" aria-label="Accélérer" disabled={bpm >= maxBpm} onClick={() => set({ bpm: bpm + 1 })}>
-            +
+            <Icon>
+              <path d="M5 12h14M12 5v14" />
+            </Icon>
           </button>
         </div>
         <label className="metronome-row">

@@ -320,7 +320,10 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
         </button>
         <h1 className="song-title" tabIndex={-1} ref={titleRef}>
           {song.name}
-          {song.artist && <span className="secondary"> · {song.artist}</span>}
+          {song.artist && <span className="secondary">
+              <span className="visually-hidden"> · </span>
+              {song.artist}
+            </span>}
         </h1>
         {showYouTube && (
           <a

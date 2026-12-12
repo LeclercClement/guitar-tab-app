@@ -19,6 +19,7 @@
   --destructive-fill: #d70015;
   --destructive-soft: rgb(215 0 21 / 0.08);
   --segment: #fff;
+  --canvas: #e8e8ed; /* derrière les pages PDF et la partition, jamais sous du texte */
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04);
   --shadow-floating: 0 12px 32px rgb(0 0 0 / 0.14);
   --radius-s: 8px;
@@ -61,6 +62,7 @@
     --destructive-fill: #c4001a;
     --destructive-soft: rgb(255 105 97 / 0.16);
     --segment: #3a3a3f;
+    --canvas: #1a1a1d;
     --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5);
     --shadow-floating: 0 12px 32px rgb(0 0 0 / 0.55);
     --tint-1: #3a2a1e;
@@ -158,9 +160,23 @@ button:not(:disabled):active {
   .text-button:not(:disabled):hover,
   .icon-button:not(:disabled):hover,
   .menu-item:hover,
-  .artist:hover,
-  .song:hover {
+  .artist:hover {
     background: var(--fill);
+  }
+
+  /* Toute la carte se soulève au survol (Mac) */
+  .songs li:has(.song:hover) {
+    box-shadow: var(--shadow-floating);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .songs li {
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+
+  .songs li:has(.song:hover) {
+    transform: translateY(-2px);
   }
 }
 
@@ -720,8 +736,10 @@ p.banner {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: calc(44px + env(safe-area-inset-top));
-  padding-inline: calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right));
+  box-sizing: border-box;
+  min-height: calc(60px + env(safe-area-inset-top));
+  padding-inline: calc(16px + env(safe-area-inset-left)) calc(16px + env(safe-area-inset-right));
+  background: color-mix(in srgb, var(--sidebar) 85%, transparent);
 }
 
 .back-button {
@@ -729,17 +747,36 @@ p.banner {
   align-items: center;
   gap: 4px;
   padding-inline: 4px 8px;
+  border-radius: var(--radius-m);
+  font-size: 1.0625rem;
 }
 
-.song-title {
+.back-button svg {
+  width: auto;
+  height: 22px;
+}
+
+.song-bar .song-title {
   flex: 1;
   min-width: 0;
   margin: 0;
   font-size: 1.0625rem;
   font-weight: 600;
+  letter-spacing: normal;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.song-bar > .icon-button {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.song-bar > .icon-button svg {
+  width: 20px;
+  height: 20px;
 }
 
 .song-title:focus {
@@ -747,7 +784,10 @@ p.banner {
 }
 
 .song-title .secondary {
-  font-size: inherit;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.8125rem;
   font-weight: 400;
 }
 
@@ -757,7 +797,7 @@ p.banner {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   max-width: 50%;
-  border-radius: 9px;
+  border-radius: var(--radius-m);
   background: var(--fill);
 }
 
@@ -772,8 +812,9 @@ p.banner {
   padding-inline: 10px;
   border: 2px solid transparent;
   background-clip: padding-box;
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 0.9375rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -791,8 +832,7 @@ p.banner {
 
 .segmented label:has(:checked) {
   background: var(--segment);
-  box-shadow: 0 1px 3px -2px rgb(0 0 0 / 0.15); /* -2px : l'ombre suit la partie peinte, pas la bordure */
-  font-weight: 600;
+  box-shadow: 0 1px 3px -2px rgb(0 0 0 / 0.2); /* -2px : l'ombre suit la partie peinte, pas la bordure */
 }
 
 .segmented label:has(:focus-visible) {
@@ -803,7 +843,15 @@ p.banner {
 .tab-select {
   min-height: 44px;
   max-width: 40%;
+  padding: 0 32px 0 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%238E8E93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: var(--text);
   font: inherit;
+  font-weight: 600;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 /* Contrôle segmenté sur une zone large, menu sinon (et toujours au-delà de 3 tablatures) */
@@ -823,12 +871,13 @@ p.banner {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template: 100% / var(--split) 1px minmax(0, 1fr);
+  grid-template: 100% / var(--split) 12px minmax(0, 1fr);
+  --bar-clear: 0px;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 .panes.stacked {
-  grid-template: var(--split) 1px minmax(0, 1fr) / 100%;
+  grid-template: var(--split) 12px minmax(0, 1fr) / 100%;
 }
 
 .panes.single {
@@ -849,6 +898,18 @@ p.banner {
 
 .pane:not(.video-pane) {
   background: var(--surface);
+}
+
+.tab-pane:has(.pdf, .gp) {
+  background: var(--canvas);
+}
+
+.panes:has(.pdf) {
+  --bar-clear: 88px;
+}
+
+.panes:has(.gp) {
+  --bar-clear: 180px;
 }
 
 .video-pane,
@@ -918,21 +979,21 @@ p.banner {
   align-items: center;
 }
 
-/* Séparateur : trait de 1 px, poignée 4 × 36, zone de saisie de 44 px */
+/* Séparateur : bande de 12 px, poignée 4 × 44, zone de saisie de 44 px */
 .separator {
   position: relative;
   z-index: 1;
-  background: var(--separator);
+  background: var(--bg);
   touch-action: none;
   cursor: col-resize;
 }
 
 /* La vidéo vient avant le séparateur : la zone de saisie déborde côté tablature, jamais sur la vidéo.
-   Le débord s'arrête au-dessus de la barre du bas (64 px) pour ne pas couvrir son premier bouton. */
+   Le débord s'arrête au-dessus de la barre du bas de la tablature pour ne pas couvrir ses boutons. */
 .separator::before {
   content: '';
   position: absolute;
-  inset: 0 -43px 64px 0;
+  inset: 0 -32px var(--bar-clear) 0;
 }
 
 .separator::after {
@@ -941,7 +1002,7 @@ p.banner {
   top: 50%;
   left: 50%;
   width: 4px;
-  height: 36px;
+  height: 44px;
   translate: -50% -50%;
   border-radius: 2px;
   background: var(--secondary);
@@ -952,11 +1013,11 @@ p.banner {
 }
 
 .stacked > .separator::before {
-  inset: 0 0 -43px 0;
+  inset: 0 0 -32px 0;
 }
 
 .stacked > .separator::after {
-  width: 36px;
+  width: 44px;
   height: 4px;
 }
 
@@ -969,7 +1030,10 @@ p.banner {
   container-type: inline-size;
   color-scheme: dark;
   --accent: #ff9f43;
-  --loop: #ffd60a;
+  --loop: var(--accent);
+  --pill: rgb(255 255 255 / 0.1);
+  --pill-set: rgb(255 159 67 / 0.2);
+  --bar-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -994,23 +1058,37 @@ p.banner {
   grid-area: 1 / 1;
 }
 
+/* Barre flottante sous l'image, jamais dessus (fiche refonte 2) */
 .transport {
   anchor-name: --transport;
   flex: none;
-  padding: 4px 8px;
-  background: #1c1c1e;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 14px 16px 12px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: var(--radius-xl);
+  background: rgb(30 30 33 / 0.9);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--bar-shadow);
 }
 
 .player:fullscreen .transport {
-  padding: 4px calc(8px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+  margin: 0 calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
 }
 
 .player button {
   border-radius: 22px;
 }
 
+.controls button {
+  min-height: 48px;
+}
+
 @media (hover: hover) {
-  .player button:not(:disabled, .play-button):hover {
+  .player button:not(:disabled, .play-button, [aria-pressed='true']):hover {
     background: rgb(255 255 255 / 0.12);
   }
 }
@@ -1029,22 +1107,37 @@ p.banner {
 
 .position .duration {
   text-align: right;
+  color: #a1a1aa;
 }
 
-/* Barre de position : piste de 4 px, pouce de 20 px, zone de saisie de 44 px ; zone A-B en jaune */
+/* Barre de position : rail de 6 px, pouce de 22 px, zone de saisie de 44 px ; zone A-B en ambre sous le rail */
 .track {
-  --zone: transparent;
+  --zone: #98989d; /* boucle désactivée : A et B restent affichés en gris */
+  --zone-fill: rgb(255 255 255 / 0.16);
+  --loop-segment: linear-gradient(transparent, transparent);
   position: relative;
   flex: 1;
   min-width: 0;
 }
 
-.track.has-loop {
-  --zone: #98989d; /* boucle désactivée : A et B restent affichés en gris */
-}
-
 .track.looping {
   --zone: var(--loop);
+  --zone-fill: rgb(255 159 67 / 0.5);
+  /* segment A-B en ambre opaque dans le rail, au-dessus de la partie lue */
+  --loop-segment: linear-gradient(to right, transparent calc(11px + (100% - 22px) * var(--a)), var(--loop) 0, var(--loop) calc(11px + (100% - 22px) * var(--b)), transparent 0);
+}
+
+.track.has-loop::before {
+  content: '';
+  position: absolute;
+  top: 15px;
+  height: 14px;
+  left: calc(11px + (100% - 22px) * var(--a));
+  right: calc(100% - 11px - (100% - 22px) * var(--b));
+  box-sizing: border-box;
+  border-inline: 2px solid var(--zone);
+  background: var(--zone-fill);
+  pointer-events: none;
 }
 
 .track input {
@@ -1060,23 +1153,16 @@ p.banner {
 
 /* shortcut: seulement les pseudo-éléments WebKit (Safari, Chrome), ajouter ::-moz-range-* si Firefox compte un jour */
 .track input::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background:
-    linear-gradient(
-      to right,
-      transparent calc(10px + (100% - 20px) * var(--a)),
-      var(--zone) 0 calc(10px + (100% - 20px) * var(--b)),
-      transparent 0
-    ),
-    linear-gradient(to right, var(--accent) calc(10px + (100% - 20px) * var(--p)), rgb(255 255 255 / 0.3) 0);
+  height: 6px;
+  border-radius: 3px;
+  background: var(--loop-segment), linear-gradient(to right, rgb(255 255 255 / 0.55) calc(11px + (100% - 22px) * var(--p)), rgb(255 255 255 / 0.18) 0);
 }
 
 .track input::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   margin-top: -8px;
   border-radius: 50%;
   background: #fff;
@@ -1086,7 +1172,7 @@ p.banner {
 .marker {
   position: absolute;
   top: 1px;
-  left: calc(10px + (100% - 20px) * var(--at));
+  left: calc(11px + (100% - 22px) * var(--at));
   translate: -50%;
   color: var(--zone);
   font-size: 0.6875rem;
@@ -1095,19 +1181,71 @@ p.banner {
   pointer-events: none;
 }
 
-/* Une rangée (vitesse | transport | boucle), deux sous 800 px, moins de boutons sous 480 px */
+/* Une rangée (vitesse | transport | boucle), deux sous 920 px, moins de boutons sous 480 px */
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 8px;
+  gap: 10px 8px;
 }
 
 .group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 0;
+}
+
+.transport-group {
+  gap: 12px;
+}
+
+.transport-group > button {
+  width: 48px;
+}
+
+.transport-group > button:not([class], :first-child) {
+  width: 52px;
+  height: 52px;
+}
+
+.transport-group > button:not([class], :first-child) svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* Pilules : vitesse (−, menu, +), A-B-Boucle accolés, puis boutons séparés */
+.speed-group > :is(.speed-step, select),
+.loop-group > button,
+.player .pitch-button {
+  background: var(--pill);
+}
+
+.speed-step:first-child {
+  border-radius: 14px 0 0 14px;
+}
+
+.speed-step:nth-child(3) {
+  border-radius: 0 14px 14px 0;
+}
+
+.player .loop-group > button {
+  width: 44px;
+  border-radius: 0;
+}
+
+.player .loop-group > .loop-point:first-child {
+  border-radius: 14px 0 0 14px;
+}
+
+.player .loop-group > .loop-toggle {
+  border-radius: 0 14px 14px 0;
+}
+
+.player .loop-toggle ~ button {
+  width: 48px;
+  margin-inline-start: 10px;
+  border-radius: 14px;
 }
 
 .speed-group,
@@ -1123,7 +1261,7 @@ p.banner {
   justify-content: flex-end;
 }
 
-@container (width < 800px) {
+@container (width < 920px) {
   .transport-group {
     order: -1;
     flex-basis: 100%;
@@ -1141,43 +1279,87 @@ p.banner {
   .speed-step {
     display: none;
   }
+
+  .transport {
+    margin: 0 8px 8px;
+    border-radius: var(--radius-l);
+  }
 }
 
 .player .play-button {
-  width: 64px;
-  height: 64px;
-  margin-inline: 8px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
-  background: #fff;
-  color: #000;
+  background: var(--accent-fill);
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+
+.player .play-button svg {
+  width: 30px;
+  height: 30px;
 }
 
 .player select {
-  width: 80px;
-  min-height: 44px;
+  min-width: 64px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
   font: inherit;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-align: center;
+  text-align-last: center;
   font-variant-numeric: tabular-nums;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .loop-point {
+  font-size: 0.9375rem;
   font-weight: 700;
 }
 
-.player .loop-point.set,
-.player .loop-toggle[aria-pressed='true'] {
-  background: rgb(255 214 10 / 0.25);
-  color: var(--loop);
+.player .loop-point.set {
+  background: var(--pill-set);
+  color: var(--accent);
 }
 
-/* Bulle « ± » : au-dessus de la barre, à droite, quand l'ancrage CSS existe ; au centre sinon */
+/* Boucle active : pastille ambre à l'intérieur de la pilule */
+.player .loop-toggle[aria-pressed='true'] {
+  border: 4px solid transparent;
+  background:
+    linear-gradient(var(--accent-fill), var(--accent-fill)) padding-box,
+    linear-gradient(var(--pill), var(--pill)) border-box;
+  background-clip: padding-box, border-box;
+  border-radius: 0 14px 14px 0;
+  color: #fff;
+}
+
+@container (width < 480px) {
+  .player select {
+    border-radius: 14px;
+  }
+
+  .player .play-button {
+    width: 60px;
+    height: 60px;
+  }
+}
+
+/* Bulles (boucle, hauteur, repères, pistes) : au-dessus de la barre quand l'ancrage CSS existe ; au centre sinon */
 .loop-popover {
   margin: auto;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 14px;
-  background: #2c2c2e;
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: var(--radius-l);
+  background: rgb(44 44 48 / 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   color: #fff;
-  box-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 @supports (position-area: top) {
@@ -1192,21 +1374,22 @@ p.banner {
   }
 }
 
-/* Hauteur : orange tant qu'elle n'est pas d'origine ; sa bulle s'ouvre à gauche */
+/* Hauteur : ambre tant qu'elle n'est pas d'origine ; sa bulle s'ouvre à gauche */
 .player .pitch-button {
-  width: 52px;
-  margin-inline-start: 6px;
+  min-width: 52px;
+  margin-inline-start: 10px;
+  border-radius: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .player .pitch-button.changed {
-  background: rgb(255 159 10 / 0.25);
-  color: #ff9f0a;
+  background: var(--pill-set);
+  color: var(--accent);
 }
 
 .player .pitch-button.changed:hover {
-  background: rgb(255 159 10 / 0.35);
+  background: rgb(255 159 67 / 0.3);
 }
 
 @supports (position-area: top) {
@@ -1278,15 +1461,15 @@ p.banner {
   }
 }
 
-/* Repères : traits blancs numérotés sous la piste, non touchables */
+/* Repères : traits jaunes numérotés, centrés sur le rail, non touchables */
 .tick {
   position: absolute;
-  top: 28px;
-  left: calc(10px + (100% - 20px) * var(--at));
+  top: 15px;
+  left: calc(11px + (100% - 22px) * var(--at));
   translate: -50%;
-  padding-top: 12px;
-  background: linear-gradient(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.7)) top center / 2px 12px no-repeat;
-  color: rgb(255 255 255 / 0.7);
+  padding-top: 16px;
+  background: linear-gradient(#ffd60a, #ffd60a) top center / 3px 14px no-repeat;
+  color: #ffd60a;
   font-size: 0.6875rem;
   font-weight: 700;
   line-height: 1;
@@ -1371,8 +1554,9 @@ a.icon-button {
   background: #000;
 }
 
-/* Tablature PDF : pages blanches en colonne, barre de 64 px en bas (fiche étape 6) */
+/* Tablature PDF : pages blanches en colonne, pilule flottante en bas (fiche refonte 2) */
 .pdf {
+  position: relative;
   place-self: stretch;
   container-type: inline-size;
   display: flex;
@@ -1397,12 +1581,12 @@ a.icon-button {
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
-  padding: 8px 8px 0;
+  padding: 20px 20px 88px; /* la dernière page passe au-dessus de la pilule */
 }
 
 /* Jamais inversée en mode sombre : papier blanc */
 .pdf-page {
-  margin: 0 auto 8px;
+  margin: 0 auto 20px;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
 }
@@ -1418,22 +1602,70 @@ a.icon-button {
 }
 
 .pdf-bar {
-  flex: none;
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  translate: -50%;
   display: flex;
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
-  height: 64px;
-  padding: 0 8px;
-  border-top: 1px solid var(--separator);
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border: 1px solid var(--separator);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.86);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-floating);
+}
+
+@media (prefers-color-scheme: dark) {
+  .pdf-bar {
+    background: rgb(38 38 42 / 0.86);
+  }
+}
+
+/* Ordre visuel : zoom | Reculer, compteur, Avancer (DOM inchangé) */
+.pdf-bar::before {
+  content: '';
+  order: 4;
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin-inline: 4px;
+  background: var(--separator);
+}
+
+.pdf-bar > :nth-child(-n + 3) {
+  order: 1;
+}
+
+.pdf-bar > :nth-child(5) {
+  order: 5;
+}
+
+.pdf-bar > .pdf-count {
+  order: 6;
+}
+
+.pdf-bar > :nth-child(6) {
+  order: 7;
 }
 
 .pdf-bar button {
-  border-radius: 22px;
+  border-radius: 14px;
   color: var(--accent);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.pdf-bar .zoom-step {
+  color: var(--text);
+}
+
+.pdf-bar button:disabled {
+  color: var(--secondary);
 }
 
 @media (hover: hover) {
@@ -1448,16 +1680,16 @@ a.icon-button {
 }
 
 .pdf-count {
-  margin-left: auto;
   min-width: 5ch;
   text-align: center;
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .page-step {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
 }
 
 @container (width < 360px) {
@@ -1466,9 +1698,9 @@ a.icon-button {
   }
 }
 
-/* Deux lecteurs à l'écran : trait bleu en haut de la barre du lecteur actif (fiche étape 7) */
+/* Deux lecteurs à l'écran : anneau ambre autour de la barre du lecteur actif (fiche étape 7) */
 .panes:has(.gp):not(.single) .player.active .transport {
-  box-shadow: inset 0 2px var(--accent);
+  box-shadow: var(--bar-shadow), 0 0 0 2px var(--accent);
 }
 
 /* Tablature Guitar Pro : papier blanc même en mode sombre, barre sombre de la vidéo dessous */
@@ -1491,20 +1723,20 @@ a.icon-button {
 }
 
 .gp .at-cursor-bar {
-  background: rgb(0 102 204 / 0.1);
+  background: rgb(194 65 12 / 0.08);
 }
 
 .gp .at-cursor-beat {
-  background: #0066cc;
+  background: #c2410c;
 }
 
 .gp .at-selection div {
-  background: rgb(255 214 10 / 0.35);
+  background: rgb(255 159 67 / 0.3);
 }
 
 .gp-status {
   margin-inline-start: 8px;
-  color: #aeaeb2;
+  color: #a1a1aa;
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
@@ -1512,9 +1744,10 @@ a.icon-button {
 .gp-count {
   min-width: 7ch;
   text-align: center;
+  font-weight: 600;
 }
 
-@container (680px <= width < 800px) {
+@container (760px <= width < 920px) {
   .gp .transport-group {
     order: 0;
     flex-basis: auto;
@@ -1600,8 +1833,9 @@ a.icon-button {
   anchor-name: --metronome;
 }
 
-.metronome-button.running {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+.song-bar .metronome-button.running {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .metronome-bpm {
@@ -1634,7 +1868,7 @@ a.icon-button {
 }
 
 .metronome-popover {
-  top: calc(env(safe-area-inset-top) + 52px);
+  top: calc(env(safe-area-inset-top) + 60px);
   right: calc(8px + env(safe-area-inset-right));
   width: 300px;
   padding: 12px;
