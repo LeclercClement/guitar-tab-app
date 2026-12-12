@@ -23,18 +23,20 @@ Exception : les noms de variables, fonctions et composants restent en anglais, c
 ## Circuit de travail
 
 1. Clément choisit l'étape de `ROADMAP.md` à lancer. Rien ne démarre sans son accord.
-2. L'agent `developer` réalise l'étape, et seulement elle, directement sur `main`, sans créer de commit.
-3. L'agent `reviewer` relit les modifications non commitées avec `/ponytail-review` et rend ses remarques.
-4. Le `developer` corrige les points « à corriger ». Les autres points sont présentés à Clément, qui décide.
-5. Les modifications sont écrites dans le dépôt local de Clément. Il les voit en direct, les relit, les commite et les pousse lui-même.
-6. Aucun agent ne crée de commit, ne pousse, ne crée de branche ni de PR.
+2. Si l'étape touche l'interface, l'agent `ux-designer` écrit la fiche `docs/ux/etape-<numero>.md` (finition Apple, skills Apple HIG).
+3. L'agent `developer` réalise l'étape, et seulement elle, d'après la fiche, directement sur `main`, sans créer de commit.
+4. L'agent `reviewer` relit les modifications non commitées avec `/ponytail-review`. L'agent `ux-designer` vérifie l'interface par rapport à sa fiche.
+5. Le `developer` corrige les points « à corriger ». Les autres points sont présentés à Clément, qui décide.
+6. Les modifications sont écrites dans le dépôt local de Clément. Il les voit en direct, les relit, les commite et les pousse lui-même.
+7. Aucun agent ne crée de commit, ne pousse, ne crée de branche ni de PR.
 
 ## Règles de code
 
 - Suivre le skill Ponytail (copié dans `.claude/skills/`) : le moins de code qui fait tout le travail, d'abord ce qui existe déjà (code du projet, navigateur, dépendance installée).
 - Pas de nouvelle dépendance sans le dire dans la PR, avec la raison.
 - Toute logique non triviale (calcul de boucle, conversion de temps, parsing) a au moins un petit test.
-- Accessibilité et compatibilité Safari / iPad (tactile, cibles de 44 px) ne sont jamais sacrifiées.
+- Accessibilité et compatibilité Safari / iPad (tactile, cibles de 44 pt) ne sont jamais sacrifiées.
+- Finition type Apple : on suit les Human Interface Guidelines (plugin `apple-hig-skills`, activé dans `.claude/settings.json`).
 
 ## Commandes
 
