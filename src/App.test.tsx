@@ -49,6 +49,8 @@ test('ouvrir un morceau puis « Morceaux » revient à la liste, focus sur la li
   expect(back).toHaveBeenCalledOnce()
   expect(location.hash).toBe('')
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /Hotel California/ }))
+  // L'input d'import est recréé au retour : il doit rester un sélecteur de dossier
+  expect(document.querySelector('input[type="file"]')?.hasAttribute('webkitdirectory')).toBe(true)
   back.mockRestore()
 })
 

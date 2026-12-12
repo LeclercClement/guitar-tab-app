@@ -77,7 +77,6 @@ function App() {
   }
 
   useEffect(() => {
-    inputRef.current?.setAttribute('webkitdirectory', '')
     // oxlint-disable-next-line react/set-state-in-effect -- chargement asynchrone depuis IndexedDB, au lancement seulement
     reloadSongs().catch(() => setSongs([]))
   }, [])
@@ -307,7 +306,8 @@ function App() {
         </div>
       </header>
 
-      <input type="file" multiple hidden ref={inputRef} onChange={onFilesChosen} />
+      {/* webkitdirectory posé à chaque montage : l'input est recréé au retour d'un morceau */}
+      <input type="file" multiple hidden ref={(el) => { inputRef.current = el; el?.setAttribute('webkitdirectory', '') }} onChange={onFilesChosen} />
 
       <main className="column content">
         <div role="status">

@@ -563,11 +563,12 @@ p.banner {
   cursor: col-resize;
 }
 
-/* La vidéo vient avant le séparateur : la zone de saisie déborde côté tablature, jamais sur la vidéo */
+/* La vidéo vient avant le séparateur : la zone de saisie déborde côté tablature, jamais sur la vidéo.
+   Le débord s'arrête au-dessus de la barre du bas (64 px) pour ne pas couvrir son premier bouton. */
 .separator::before {
   content: '';
   position: absolute;
-  inset: 0 -43px 0 0;
+  inset: 0 -43px 64px 0;
 }
 
 .separator::after {
