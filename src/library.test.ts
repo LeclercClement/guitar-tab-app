@@ -254,11 +254,13 @@ test('réimport : les réglages restent, sauf ceux des fichiers disparus', () =>
     importedAt: 0,
     split: { side: 60, stacked: 40 },
     tab: 'solo.pdf',
+    metronome: { bpm: 90, accent: true, beats: 3, volume: 0.5 },
     settings: { 'solo.pdf': { zoom: 2 }, 'ancien.gp': { speed: 50 }, 'youtube.txt': { speed: 75 } },
   }
   const song = importedSong(group, old, [file], undefined)
   expect(song.settings).toEqual({ 'solo.pdf': { zoom: 2 } })
   expect(song.split).toEqual({ side: 60, stacked: 40 })
   expect(song.tab).toBe('solo.pdf')
+  expect(song.metronome).toEqual({ bpm: 90, accent: true, beats: 3, volume: 0.5 })
   expect(importedSong(group, old, [], 'https://youtu.be/x').settings).toEqual({ 'youtube.txt': { speed: 75 } })
 })

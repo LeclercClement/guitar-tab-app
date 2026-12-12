@@ -1,4 +1,5 @@
 // Logique pure de la bibliothèque : regroupement des fichiers importés, comparaison pour le réimport, textes.
+import type { MetronomeSettings } from './metronome.ts'
 import type { Marker } from './player.ts'
 
 export interface StoredFile {
@@ -20,6 +21,7 @@ export interface Song {
   split?: { side: number; stacked: number } // séparation, côte à côte et l'une sous l'autre
   tab?: string // nom du fichier de la tablature choisie
   settings?: Record<string, object> // réglages de chaque lecteur, par nom de fichier (« youtube.txt » pour YouTube)
+  metronome?: MetronomeSettings
 }
 
 export interface SongGroup {
@@ -125,7 +127,7 @@ export function importedSong(group: SongGroup, old: Song | undefined, files: Sto
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings, metronome: old?.metronome }
 }
 
 export const youtubeSettingsKey = 'youtube.txt'

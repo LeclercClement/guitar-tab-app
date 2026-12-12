@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
 import type { Marker } from './player.ts'
 import { readSongFile, updateSong } from './storage.ts'
+import Metronome from './Metronome.tsx'
+import { storedMetronome, type MetronomeSettings } from './metronome.ts'
 import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
 import { parseYouTube, youtubeError } from './youtube.ts'
 
@@ -207,6 +209,11 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     updateSong(song, () => ({ tab: tabs[i].name })).catch(() => {})
   }
   const tab = tabs[tabIndex]
+  const [metronome, setMetronomeState] = useState(() => storedMetronome(song.metronome))
+  const setMetronome = (value: MetronomeSettings) => {
+    setMetronomeState(value)
+    updateSong(song, () => ({ metronome: value })).catch(() => {})
+  }
   const hasVideo = !!video || !!song.youtubeUrl
   const youtube = useMemo(() => (song.youtubeUrl ? parseYouTube(song.youtubeUrl) : undefined), [song.youtubeUrl])
   const [youtubeFailure, setYoutubeFailure] = useState(() => (navigator.onLine === false ? 'offline' : undefined))
@@ -360,6 +367,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
             </select>
           </>
         )}
+        <Metronome settings={metronome} onChange={setMetronome} />
       </header>
 
       {!tab && !hasVideo ? (

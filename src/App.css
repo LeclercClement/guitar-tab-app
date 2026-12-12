@@ -444,7 +444,7 @@ p.banner {
 
 /* Contrôle segmenté sur une zone large, menu sinon (et toujours au-delà de 3 tablatures) */
 @media (max-width: 599px) {
-  .segmented {
+  .segmented:not(.metronome-popover .segmented) {
     display: none;
   }
 }
@@ -1222,4 +1222,114 @@ a.icon-button {
   padding-left: 20px;
   font-size: 0.9375rem;
   text-align: left;
+}
+
+/* Métronome : bouton au bout de la barre du morceau, bulle ancrée dessous */
+.metronome-button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  anchor-name: --metronome;
+}
+
+.metronome-button.running {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.metronome-bpm {
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.metronome-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--secondary);
+  opacity: 0.25;
+}
+
+.metronome-dot.beat,
+.metronome-dot.accent {
+  opacity: 1;
+}
+
+.metronome-dot.accent {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metronome-dot {
+    opacity: 1;
+    background: var(--secondary) !important;
+  }
+}
+
+.metronome-popover {
+  top: calc(env(safe-area-inset-top) + 52px);
+  right: calc(8px + env(safe-area-inset-right));
+  width: 300px;
+  padding: 12px;
+}
+
+@supports (position-area: bottom) {
+  .metronome-popover {
+    position-anchor: --metronome;
+    position-area: bottom span-left;
+    inset: auto;
+    margin: 8px 0 0;
+  }
+}
+
+.metronome-start {
+  width: 100%;
+  min-height: 64px;
+}
+
+.metronome-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+}
+
+.metronome-row .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.metronome-row input[type='number'] {
+  width: 5ch;
+  min-height: 44px;
+  border: 0.5px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  appearance: textfield;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.metronome-row input[type='number']::-webkit-inner-spin-button,
+.metronome-row input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.metronome-switch,
+.metronome-volume {
+  accent-color: var(--accent);
+}
+
+.metronome-volume {
+  flex: 1;
+  max-width: 180px;
+  min-height: 44px;
 }

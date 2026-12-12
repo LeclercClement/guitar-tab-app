@@ -13,6 +13,7 @@ Clément lance chaque étape. Les modifications sont écrites directement sur `m
 - [X] **6. PDF** : afficher la tablature PDF du morceau, changer de page, zoomer.
 - [X] **7. Guitar Pro** : afficher la tablature .gp/.gpx du morceau, la jouer avec un curseur, régler le tempo, boucler un passage, choisir les pistes.
 - [x] **8. Réglages par morceau** : l'appli retient la vitesse, les boucles et la disposition de chaque morceau (IndexedDB) et les remet en place à l'ouverture.
+- [ ] **Métronome** : tempo réglable (30 à 250 BPM), accent facultatif sur le 1er temps (2, 3 ou 4 temps), réglages retenus par morceau.
 
 ## Organisation des fichiers dans iCloud Drive
 
