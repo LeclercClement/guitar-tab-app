@@ -7,12 +7,9 @@ export type Backup = Record<string, SongSettings>
 
 export const backupFileName = 'GuitarTabApp - sauvegarde.json'
 
-// Seuls les champs présents, et seuls les morceaux qui en ont au moins un.
+// Seuls les champs présents ; un morceau sans réglage est écrit vide, pour qu'un retour à « À travailler » soit transmis.
 export function buildBackup(songs: Song[], savedAt = new Date()): string {
-  const entries = songs.flatMap((song) => {
-    const fields = backupFields.filter((field) => song[field] !== undefined).map((field) => [field, song[field]])
-    return fields.length ? [[song.id, Object.fromEntries(fields)]] : []
-  })
+  const entries = songs.map((song) => [song.id, Object.fromEntries(backupFields.filter((field) => song[field] !== undefined).map((field) => [field, song[field]]))])
   return JSON.stringify({ app: 'GuitarTabApp', version: 1, savedAt: savedAt.toISOString(), songs: Object.fromEntries(entries) })
 }
 
@@ -36,4 +33,16 @@ export function latestBackupFile(files: File[]): File | undefined {
   return files
     .filter((f) => f.webkitRelativePath.split('/').length === 2 && /^GuitarTabApp.*\.json$/i.test(f.name))
     .sort((a, b) => b.lastModified - a.lastModified)[0]
+}
+
+// Morceaux connus dont les réglages changent avec la sauvegarde. Un morceau modifié ici depuis le dernier
+// export (skip) ou absent de la sauvegarde n'est pas touché ; un champ absent de la sauvegarde est effacé.
+export function applyBackup(songs: Song[], backup: Backup, skip: string[]): Song[] {
+  return songs.flatMap((song) => {
+    if (skip.includes(song.id) || !Object.hasOwn(backup, song.id)) return []
+    const next = { ...song }
+    for (const field of backupFields) (next as SongSettings)[field] = backup[song.id][field] as never
+    const same = backupFields.every((f) => JSON.stringify(song[f]) === JSON.stringify(next[f]))
+    return same ? [] : [next]
+  })
 }

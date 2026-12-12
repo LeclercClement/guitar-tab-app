@@ -23,8 +23,8 @@ import {
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, updateSong } from './storage.ts'
-import { backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
+import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, unsavedIds, updateSong } from './storage.ts'
+import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
 import { usePreview } from './Preview.tsx'
 import { registerServiceWorker } from './update.ts'
@@ -32,6 +32,7 @@ import { registerServiceWorker } from './update.ts'
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
 const selectedKey = 'selectedSong'
 const installDismissedKey = 'installHintDismissed'
+const lastSyncKey = 'settingsSyncedAt' // dernier export ou dernière sauvegarde appliquée sur cet appareil
 const reminderDismissedKey = 'unsavedReminderDismissed' // nombre de morceaux modifiés à la fermeture du rappel
 
 const texts = {
@@ -278,7 +279,8 @@ function App() {
     }
     if (gone.length) setMissing(null)
 
-    // Réglages sauvegardés, restaurés pour les morceaux ajoutés par cet import.
+    // Réglages sauvegardés : restaurés pour les morceaux ajoutés par cet import et, si le fichier est plus récent
+    // que la dernière synchronisation de cet appareil, pour les morceaux connus non modifiés ici depuis le dernier export.
     let backup: Backup = {}
     let badBackup = false
     const backupFile = latestBackupFile(files)
@@ -290,6 +292,11 @@ function App() {
       }
     }
     let restored = 0
+    let synced: Song[] = []
+    if (backupFile && !badBackup && backupFile.lastModified > Number(localStorage.getItem(lastSyncKey) ?? 0)) {
+      synced = applyBackup(groups.flatMap((g) => known.get(g.id) ?? []), backup, unsavedIds()) // pas les morceaux retirés
+      for (const song of synced) Object.assign(known.get(song.id)!, song) // même objet que la liste : updateSong pendant la copie le garde
+    }
 
     // Ce qui a changé depuis le dernier import, et les fichiers à recopier.
     const plans = []
@@ -320,6 +327,10 @@ function App() {
     const notRemovedText = notRemoved.length ? ` Impossible de retirer : ${notRemoved.join(', ')}.` : ''
     let noSpace = false
     try {
+      for (const song of synced) await saveSong(known.get(song.id)!)
+      restored += synced.length
+      // Heure du fichier, pas de l'appareil : une sauvegarde plus récente arrivée en retard par iCloud sera appliquée.
+      if (synced.length) localStorage.setItem(lastSyncKey, String(backupFile!.lastModified))
       // Un morceau n'est enregistré qu'une fois tous ses fichiers copiés : Annuler garde les morceaux complets.
       songs: for (const { group, old, all, youtubeUrl, toCopy, stale } of plans) {
         const failedHere = new Set<File>() // supprimés par le Worker en cas d'échec
@@ -352,7 +363,7 @@ function App() {
         )
         const saved = old ? undefined : Object.hasOwn(backup, group.id) ? backup[group.id] : undefined
         await saveSong(importedSong(group, old ?? saved, files, youtubeUrl))
-        if (saved) restored++
+        if (saved && Object.keys(saved).length) restored++
         if (old) updated++
         else added++
         if (noSpace) break
@@ -454,6 +465,7 @@ function App() {
     const fail = (error: Error) => setNotice({ text: `La sauvegarde a échoué : ${error.message}.`, alert: true })
     const done = () => {
       clearUnsaved()
+      localStorage.setItem(lastSyncKey, String(Date.now()))
       resetReminder()
       setNotice({ text: texts.saved })
     }

@@ -40,7 +40,7 @@ export async function updateSong(song: Song, patch: (stored: Song) => Partial<So
 
 // Morceaux modifiés depuis la dernière sauvegarde des réglages, gardés dans localStorage.
 const unsavedKey = 'unsavedSongs'
-function unsavedIds(): string[] {
+export function unsavedIds(): string[] {
   try {
     const ids = JSON.parse(localStorage.getItem(unsavedKey) ?? '[]')
     return Array.isArray(ids) ? ids : []

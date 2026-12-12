@@ -12,6 +12,7 @@ vi.mock('./storage.ts', () => ({
   copyFile: vi.fn(async () => {}),
   saveSong: vi.fn(async () => {}),
   updateSong: vi.fn(async () => {}),
+  unsavedIds: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]'),
   unsavedCount: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]').length,
   clearUnsaved: () => localStorage.removeItem('unsavedSongs'),
 }))
@@ -172,8 +173,9 @@ test('import : les réglages sauvegardés sont restaurés pour un morceau ajout�
   expect(vi.mocked(saveSong).mock.calls[0][0]).toMatchObject({ status: 'done', tab: undefined })
 })
 
-test('import : un morceau déjà présent garde ses réglages malgré la sauvegarde', async () => {
+test('import : un morceau déjà présent garde ses réglages si la sauvegarde est plus ancienne que la dernière synchro', async () => {
   vi.mocked(saveSong).mockClear()
+  localStorage.setItem('settingsSyncedAt', String(Date.now() + 60_000))
   vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song, status: 'learning' }])
   render(<App />)
   await screen.findByRole('button', { name: /Hotel California/ })
@@ -184,6 +186,21 @@ test('import : un morceau déjà présent garde ses réglages malgré la sauvega
   expect(vi.mocked(saveSong).mock.calls[0][0]).toMatchObject({ status: 'learning' })
   expect(await screen.findByText(/mis à jour/)).toBeTruthy()
   expect(screen.queryByText(/Réglages restaurés/)).toBeNull()
+  localStorage.removeItem('settingsSyncedAt')
+})
+
+test('import : une sauvegarde plus récente s’applique à un morceau déjà présent', async () => {
+  vi.mocked(saveSong).mockClear()
+  vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song, status: 'learning' }])
+  render(<App />)
+  await screen.findByRole('button', { name: /Hotel California/ })
+  const backup = new File([JSON.stringify({ app: 'GuitarTabApp', version: 1, songs: { [song.id]: { status: 'later' } } })], 'GuitarTabApp - sauvegarde.json')
+  Object.defineProperty(backup, 'webkitRelativePath', { value: 'Guitare/GuitarTabApp - sauvegarde.json' })
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [goneFile(), backup] } })
+  expect(await screen.findByText(/Réglages restaurés pour 1 morceau/)).toBeTruthy()
+  expect(vi.mocked(saveSong).mock.calls.at(-1)![0]).toMatchObject({ status: 'later' })
+  expect(localStorage.getItem('settingsSyncedAt')).toBe(String(backup.lastModified)) // heure du fichier, pas de l'appareil
+  localStorage.removeItem('settingsSyncedAt')
 })
 
 test('« Sauvegarder les réglages… » télécharge le fichier et remet le compteur à zéro', async () => {
