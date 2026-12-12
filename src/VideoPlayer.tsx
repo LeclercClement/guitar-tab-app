@@ -27,6 +27,7 @@ import {
   stepSpeed,
   type Loop,
 } from './player.ts'
+import { buffering, ended, loadYouTubeApi, playing as ytPlaying, youtubeMedia, youtubeSpeeds, type YouTubePlayer } from './youtube.ts'
 
 // Safari 17+ : sans le type « playback », le mode silencieux de l'iPad coupe le son passé par Web Audio.
 declare global {
@@ -61,17 +62,34 @@ const Jump5 = ({ forward }: { forward?: boolean }) => (
 const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })
 
 const saveFailure = 'Repères non enregistrés : ils seront perdus à la fermeture.'
+const frameFailure = 'Image par image indisponible avec YouTube.'
+const ytPitchFailure = 'Hauteur indisponible avec YouTube.'
+
+// Ce que la barre utilise de la source : l'élément <video>, ou le lecteur YouTube adapté (youtubeMedia).
+type Media = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'pause' | 'playbackRate'> & { play(): Promise<unknown> }
+
+// Commandes données à l'écran du morceau (« Ouvrir dans YouTube »).
+export interface PlayerControl {
+  time(): number
+  pause(): void
+}
 
 interface Props {
   src?: string
-  onError: () => void
+  youtube?: { id: string; start: number }
+  // Sans code : vidéo locale illisible. Avec YouTube : code d'erreur de l'API, ou -1 si le script ne se charge pas.
+  onError: (code?: number) => void
   markers?: Marker[]
   onMarkersChange?: (markers: Marker[]) => Promise<unknown>
+  controlRef?: { current: PlayerControl | null }
 }
 
-export default function VideoPlayer({ src, onError, markers: initialMarkers = [], onMarkersChange }: Props) {
+export default function VideoPlayer({ src, youtube, onError, markers: initialMarkers = [], onMarkersChange, controlRef }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const ytRef = useRef<{ player: YouTubePlayer; media: Media }>(null)
+  const ytHostRef = useRef<HTMLDivElement>(null)
+  const [speedList, setSpeedList] = useState(speeds)
   const popoverRef = useRef<HTMLDivElement>(null)
   const popoverId = useId()
   const pitchPopoverRef = useRef<HTMLDivElement>(null)
@@ -94,19 +112,84 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
   const [looping, setLooping] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [message, setMessage] = useState('')
+  const [ytReady, setYtReady] = useState(false)
   const frame = useRef(1 / 30) // durée d'une image, mesurée dès que possible
   const ready = Number.isFinite(duration)
   const canFullscreen = document.fullscreenEnabled
   const hasLoop = loop.a !== undefined
-  const video = () => videoRef.current!
+  const video = (): Media => ytRef.current?.media ?? videoRef.current!
 
   // Lus par la surveillance de B et par le clavier, sans réinstaller leurs écouteurs.
   const loopRef = useRef({ loop, looping })
   const keyRef = useRef(onKey)
+  const endedRef = useRef(onEnded)
   useEffect(() => {
     loopRef.current = { loop, looping }
     keyRef.current = onKey
+    endedRef.current = onEnded
+    if (controlRef) controlRef.current = { time: () => (ready ? video().currentTime : 0), pause: () => ready && video().pause() }
   })
+
+  // Lecteur YouTube : créé à l'ouverture, suivi toutes les 100 ms (pas d'événement de temps à travers l'iframe).
+  useEffect(() => {
+    if (!youtube) return
+    let player: YouTubePlayer | undefined
+    let timer = 0
+    let active = true
+    loadYouTubeApi().then(
+      (YT) => {
+        if (!active) return
+        const host = document.createElement('div') // remplacé par l'iframe, hors de l'arbre React
+        ytHostRef.current!.append(host)
+        player = new YT.Player(host, {
+          videoId: youtube.id,
+          host: 'https://www.youtube-nocookie.com',
+          playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, iv_load_policy: 3, fs: 0, start: Math.floor(youtube.start) },
+          events: {
+            onReady: ({ target }) => {
+              target.getIframe().title = 'Vidéo YouTube'
+              setYtReady(true)
+              ytRef.current = { player: target, media: youtubeMedia(target) }
+              setSpeedList(youtubeSpeeds(target.getAvailablePlaybackRates()))
+              timer = window.setInterval(() => {
+                const d = target.getDuration()
+                if (d > 0) setDuration(d)
+                const t = target.getCurrentTime()
+                setTime(t)
+                if (target.getPlayerState() === ytPlaying) checkLoop(t)
+              }, 100)
+            },
+            onStateChange: ({ data }) => {
+              setPlaying(data === ytPlaying || data === buffering)
+              if (data === ended) endedRef.current()
+            },
+            onError: ({ data }) => onError(data),
+          },
+        })
+        ytHostRef.current!.querySelector('iframe')?.setAttribute('title', 'Vidéo YouTube') // avant onReady, si déjà là
+      },
+      () => active && onError(-1),
+    )
+    return () => {
+      active = false
+      clearInterval(timer)
+      ytRef.current = null
+      player?.destroy()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- un seul lecteur par vidéo
+  }, [youtube?.id])
+
+  const isYouTube = !!youtube
+  // Un clic dans l'iframe lui donne le focus : on le rend au panneau pour garder les raccourcis.
+  useEffect(() => {
+    if (!isYouTube) return
+    const onBlur = () =>
+      setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement && rootRef.current?.contains(document.activeElement)) rootRef.current.focus()
+      })
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [isYouTube])
 
   function checkLoop(t: number) {
     const { loop, looping } = loopRef.current
@@ -115,8 +198,8 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
 
   // Surveillance de B à chaque image (timeupdate ne passe que 4 fois par seconde) et durée d'une image.
   useEffect(() => {
-    const v = videoRef.current!
-    if (!('requestVideoFrameCallback' in v)) return
+    const v = videoRef.current
+    if (!v || !('requestVideoFrameCallback' in v)) return
     let last: VideoFrameCallbackMetadata | undefined
     let id = 0
     const onFrame: VideoFrameRequestCallback = (_, meta) => {
@@ -138,6 +221,12 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
     },
     [],
   )
+  useEffect(
+    () => () => {
+      if (controlRef) controlRef.current = null
+    },
+    [controlRef],
+  )
 
   // Appelé dans le geste de l'utilisateur : le contexte audio est créé et relancé avant tout `await`.
   function connectAudio() {
@@ -152,7 +241,7 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
       const { SoundTouchNode } = await import('@soundtouchjs/audio-worklet')
       await SoundTouchNode.register(ctx, processorUrl)
       const st = new SoundTouchNode({ context: ctx })
-      ctx.createMediaElementSource(video()).connect(st).connect(ctx.destination)
+      ctx.createMediaElementSource(videoRef.current!).connect(st).connect(ctx.destination)
       return st.pitchSemitones // la vitesse reste sur la vidéo (preservesPitch) : playbackRate du nœud à 1
     })()
     audio.current = { ctx, node }
@@ -193,22 +282,37 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
     }
   }, [])
 
-  function seek(t: number) {
+  // `final` faux pendant le glissement de la barre de position : YouTube ne recharge pas à chaque pas.
+  function seek(t: number, final = true) {
     const clamped = Math.min(Math.max(t, 0), duration)
-    video().currentTime = clamped
+    if (ytRef.current) ytRef.current.player.seekTo(clamped, final)
+    else video().currentTime = clamped
     setTime(clamped)
+  }
+  function onEnded() {
+    if (!looping || !hasLoop) return
+    // YouTube : play() à l'état « terminé » repartirait de 0, on relance donc directement depuis A.
+    if (ytRef.current) {
+      ytRef.current.player.seekTo(loop.a!, true)
+      ytRef.current.player.playVideo()
+      return
+    }
+    video().currentTime = loop.a!
+    video().play().catch(() => {})
   }
   // Appelé dans un geste : Safari ne relance le contexte audio qu'à ce moment-là.
   function togglePlay() {
     if (audio.current && audio.current.ctx.state !== 'running') audio.current.ctx.resume().catch(() => {})
-    if (video().paused) video().play().catch(() => {})
+    if (video().paused) void video().play().catch(() => {})
     else video().pause()
   }
   const restart = () => seek(looping && hasLoop ? loop.a! : 0)
   function stepFrame(direction: number) {
+    if (youtube) return setMessage(frameFailure)
     video().pause()
     seek(frameTarget(video().currentTime, frame.current, direction))
   }
+  const step = (direction: number) => stepSpeed(speed, direction, speedList)
   function changeSpeed(percent: number, announce = false) {
     setSpeed(percent)
     video().playbackRate = percent / 100
@@ -350,23 +454,25 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
         break
       case 'ArrowDown':
       case 'ArrowUp': {
-        const step = key === 'ArrowUp' ? 1 : -1
-        if (!event.shiftKey) changeSpeed(stepSpeed(speed, step), true)
+        const direction = key === 'ArrowUp' ? 1 : -1
+        if (!event.shiftKey) changeSpeed(step(direction), true)
+        else if (youtube) setMessage(ytPitchFailure)
         else if (pitchFailed) return
-        else if (event.altKey) changePitch(semis, stepCents(cents, step))
-        else changePitch(stepSemitones(semis, step), cents)
+        else if (event.altKey) changePitch(semis, stepCents(cents, direction))
+        else changePitch(stepSemitones(semis, direction), cents)
         break
       }
       case '-':
-        changeSpeed(stepSpeed(speed, -1), true)
+        changeSpeed(step(-1), true)
         break
       case '+':
       case '=':
-        changeSpeed(stepSpeed(speed, 1), true)
+        changeSpeed(step(1), true)
         break
       case 'h':
-        if (pitchFailed) return
-        changePitch(0, 0)
+        if (youtube) setMessage(ytPitchFailure)
+        else if (pitchFailed) return
+        else changePitch(0, 0)
         break
       case 'a':
       case 'b':
@@ -388,39 +494,41 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
   }
 
   const at = (t: number | undefined) => (t === undefined || !ready ? 0 : t / duration)
+  const fixedSpeed = speedList.length < 2
+  const speedTitle = fixedSpeed ? 'Vitesse fixée par YouTube pour cette vidéo' : undefined
   const restartLabel = looping && hasLoop ? 'Revenir au début de la boucle' : 'Revenir au début'
   const playLabel = playing ? 'Pause' : 'Lecture'
   const current = currentMarker(markers, time)
 
   return (
-    <div className="player" ref={rootRef}>
+    <div className="player" ref={rootRef} tabIndex={-1}>
       <div className="player-video">
-        <video
-          ref={videoRef}
-          src={src}
-          playsInline
-          preload="metadata"
-          onClick={ready ? togglePlay : undefined}
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget
-            v.preservesPitch = true
-            setDuration(v.duration)
-          }}
-          onDurationChange={(e) => setDuration(e.currentTarget.duration)}
-          onTimeUpdate={(e) => {
-            setTime(e.currentTarget.currentTime)
-            checkLoop(e.currentTarget.currentTime)
-          }}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => {
-            if (!looping || !hasLoop) return
-            video().currentTime = loop.a!
-            video().play().catch(() => {})
-          }}
-          onError={onError}
-        />
-        {!ready && <p className="pane-message loading">Chargement…</p>}
+        {youtube ? (
+          <div className="youtube" ref={ytHostRef} />
+        ) : (
+          <video
+            ref={videoRef}
+            src={src}
+            playsInline
+            preload="metadata"
+            onClick={ready ? togglePlay : undefined}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget
+              v.preservesPitch = true
+              setDuration(v.duration)
+            }}
+            onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+            onTimeUpdate={(e) => {
+              setTime(e.currentTarget.currentTime)
+              checkLoop(e.currentTarget.currentTime)
+            }}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onEnded={onEnded}
+            onError={() => onError()}
+          />
+        )}
+        {(youtube ? !ytReady : !ready) && <p className="pane-message loading">Chargement…</p>}
       </div>
 
       <div className="transport">
@@ -439,7 +547,9 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
               step="any"
               value={ready ? time : 0}
               disabled={!ready}
-              onChange={(e) => seek(Number(e.target.value))}
+              onChange={(e) => seek(Number(e.target.value), !youtube)}
+              onPointerUp={(e) => youtube && seek(Number(e.currentTarget.value))}
+              onKeyUp={(e) => youtube && seek(Number(e.currentTarget.value))}
             />
             {loop.a !== undefined && (
               <span className="marker" style={{ '--at': at(loop.a) } as CSSProperties} aria-hidden="true">
@@ -473,38 +583,40 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
 
         <div className="controls">
           <div className="group speed-group">
-            <button className="speed-step" {...tip('Ralentir', '−')} disabled={!ready || speed <= speeds[0]} onClick={() => changeSpeed(stepSpeed(speed, -1))}>
+            <button className="speed-step" aria-label="Ralentir" title={speedTitle ?? 'Ralentir (−)'} disabled={!ready || fixedSpeed || speed <= speedList[0]} onClick={() => changeSpeed(step(-1))}>
               <Icon>
                 <path d="M5 12h14" />
               </Icon>
             </button>
-            <select aria-label="Vitesse" value={speed} disabled={!ready} onChange={(e) => changeSpeed(Number(e.target.value))}>
-              {speeds.map((s) => (
+            <select aria-label="Vitesse" title={speedTitle} value={speed} disabled={!ready || fixedSpeed} onChange={(e) => changeSpeed(Number(e.target.value))}>
+              {speedList.map((s) => (
                 <option key={s} value={s}>
                   {speedText(s)}
                 </option>
               ))}
             </select>
-            <button className="speed-step" {...tip('Accélérer', '+')} disabled={!ready || speed >= 100} onClick={() => changeSpeed(stepSpeed(speed, 1))}>
+            <button className="speed-step" aria-label="Accélérer" title={speedTitle ?? 'Accélérer (+)'} disabled={!ready || fixedSpeed || speed >= 100} onClick={() => changeSpeed(step(1))}>
               <Icon>
                 <path d="M5 12h14M12 5v14" />
               </Icon>
             </button>
-            <button
-              className={`pitch-button${semis || cents ? ' changed' : ''}`}
-              aria-label={`Hauteur, ${spokenPitch(semis, cents)}`}
-              title={pitchFailed ? pitchFailure : 'Hauteur (⇧↑ ⇧↓, H : hauteur d’origine)'}
-              popoverTarget={pitchPopoverId}
-              disabled={!ready || pitchFailed}
-            >
-              {semis || cents ? (
-                pitchText(semis, cents)
-              ) : (
-                <Icon>
-                  <path d="M9 3v8a3 3 0 0 0 6 0V3M12 14v7" />
-                </Icon>
-              )}
-            </button>
+            {!youtube && (
+              <button
+                className={`pitch-button${semis || cents ? ' changed' : ''}`}
+                aria-label={`Hauteur, ${spokenPitch(semis, cents)}`}
+                title={pitchFailed ? pitchFailure : 'Hauteur (⇧↑ ⇧↓, H : hauteur d’origine)'}
+                popoverTarget={pitchPopoverId}
+                disabled={!ready || pitchFailed}
+              >
+                {semis || cents ? (
+                  pitchText(semis, cents)
+                ) : (
+                  <Icon>
+                    <path d="M9 3v8a3 3 0 0 0 6 0V3M12 14v7" />
+                  </Icon>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="group transport-group">
@@ -528,16 +640,20 @@ export default function VideoPlayer({ src, onError, markers: initialMarkers = []
             <button {...tip('Avancer de 5 secondes', '→')} disabled={!ready} onClick={() => seek(video().currentTime + 5)}>
               <Jump5 forward />
             </button>
-            <button className="frame-button" {...tip('Image précédente', ',')} disabled={!ready} onClick={() => stepFrame(-1)}>
-              <Icon>
-                <path d="M18 6v12l-9-6zM6 6v12" />
-              </Icon>
-            </button>
-            <button className="frame-button" {...tip('Image suivante', '.')} disabled={!ready} onClick={() => stepFrame(1)}>
-              <Icon>
-                <path d="M6 6v12l9-6zM18 6v12" />
-              </Icon>
-            </button>
+            {!youtube && (
+              <>
+                <button className="frame-button" {...tip('Image précédente', ',')} disabled={!ready} onClick={() => stepFrame(-1)}>
+                  <Icon>
+                    <path d="M18 6v12l-9-6zM6 6v12" />
+                  </Icon>
+                </button>
+                <button className="frame-button" {...tip('Image suivante', '.')} disabled={!ready} onClick={() => stepFrame(1)}>
+                  <Icon>
+                    <path d="M6 6v12l9-6zM18 6v12" />
+                  </Icon>
+                </button>
+              </>
+            )}
           </div>
 
           <div className="group loop-group">

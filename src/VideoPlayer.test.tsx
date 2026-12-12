@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import VideoPlayer from './VideoPlayer.tsx'
 
@@ -190,4 +190,61 @@ test('repères : poser (M), aller (Digit1), boucler une section (⌥1), enregist
   onMarkersChange.mockRejectedValueOnce(new Error('plein'))
   fireEvent.click(screen.getByRole('button', { name: 'Supprimer le repère 2', hidden: true }))
   await screen.findByText('Repères non enregistrés.')
+})
+
+// API iframe simulée : lecteur prêt, vitesses limitées, image par image et hauteur absentes.
+test('YouTube : même barre, vitesses de YouTube, commandes absentes annoncées', async () => {
+  const player = {
+    state: 2,
+    time: 10,
+    playVideo: vi.fn(() => (player.state = 1)),
+    pauseVideo: vi.fn(),
+    seekTo: vi.fn((t: number) => (player.time = t)),
+    getCurrentTime: () => player.time,
+    getDuration: () => 200,
+    getPlayerState: () => player.state,
+    setPlaybackRate: vi.fn(),
+    getAvailablePlaybackRates: () => [0.25, 0.5, 0.75, 1, 1.5],
+    getIframe: () => document.createElement('iframe'),
+    destroy: vi.fn(),
+  }
+  let options: { events: { onReady: (e: { target: typeof player }) => void; onStateChange: (e: { data: number }) => void } } | undefined
+  window.YT = {
+    Player: function (_: HTMLElement, o: typeof options) {
+      options = o
+      return player
+    } as never,
+  }
+  vi.useFakeTimers()
+  render(<VideoPlayer youtube={{ id: 'dQw4w9WgXcQ', start: 0 }} onError={() => {}} />)
+  await vi.waitFor(() => expect(options).toBeTruthy())
+  act(() => options!.events.onReady({ target: player }))
+  act(() => vi.advanceTimersByTime(100))
+  expect(screen.getByText('3:20')).toBeTruthy()
+
+  expect(screen.queryByRole('button', { name: 'Image précédente' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Hauteur/ })).toBeNull()
+  expect(within(screen.getByRole('combobox', { name: 'Vitesse' })).getAllByRole('option')).toHaveLength(4)
+
+  press('ArrowDown')
+  expect(player.setPlaybackRate).toHaveBeenLastCalledWith(0.75)
+  press(',')
+  expect(screen.getByText('Image par image indisponible avec YouTube.')).toBeTruthy()
+  press('h')
+  expect(screen.getByText('Hauteur indisponible avec YouTube.')).toBeTruthy()
+  press(' ')
+  expect(player.playVideo).toHaveBeenCalled()
+  press('ArrowRight')
+  expect(player.seekTo).toHaveBeenLastCalledWith(15, true)
+
+  // Boucle dont B est la fin : à l'état « terminé », retour à A et non au début.
+  press('a')
+  player.time = 200
+  press('b')
+  player.state = 0
+  act(() => options!.events.onStateChange({ data: 0 }))
+  expect(player.seekTo).toHaveBeenLastCalledWith(15, true)
+  expect(player.state).toBe(1)
+  vi.useRealTimers()
+  delete window.YT
 })

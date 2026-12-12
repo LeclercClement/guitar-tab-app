@@ -487,8 +487,12 @@ p.banner {
   background: var(--surface);
 }
 
-.video-pane {
+.video-pane,
+.tab-pane:has(.pdf) {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.video-pane {
   background: #000;
   color: #fff;
 }
@@ -606,6 +610,10 @@ p.banner {
   height: 100%;
   background: #000;
   color: #fff;
+}
+
+.player:focus {
+  outline: none;
 }
 
 .player-video {
@@ -979,4 +987,115 @@ p.banner {
 .player .delete-marker,
 .markers-error {
   color: #ff453a;
+}
+
+/* Lien icône (« Ouvrir dans YouTube ») : même cible de 44 pt qu'un bouton. */
+a.icon-button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.player-video .youtube,
+.player-video iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+
+/* Tablature PDF : pages blanches en colonne, barre de 64 px en bas (fiche étape 6) */
+.pdf {
+  place-self: stretch;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-scroll {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  overflow: auto;
+  touch-action: pan-x pan-y; /* le pincement zoome la tablature, pas toute la page */
+}
+
+.pdf-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+.pdf-pages {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  padding: 8px 8px 0;
+}
+
+/* Jamais inversée en mode sombre : papier blanc */
+.pdf-page {
+  margin: 0 auto 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-loading {
+  place-self: center;
+}
+
+.pdf-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0 8px;
+  border-top: 1px solid var(--separator);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.pdf-bar button {
+  border-radius: 22px;
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .pdf-bar button:not(:disabled):hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+}
+
+.zoom-fit {
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-count {
+  margin-left: auto;
+  min-width: 5ch;
+  text-align: center;
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-step {
+  width: 56px;
+  height: 56px;
+}
+
+@container (width < 360px) {
+  .zoom-step {
+    display: none;
+  }
 }

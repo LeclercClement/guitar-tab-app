@@ -3,7 +3,11 @@ import { plural } from './library.ts'
 
 // Vitesse en % : de 25 à 100 par pas de 5.
 export const speeds = Array.from({ length: 16 }, (_, i) => 25 + i * 5)
-export const stepSpeed = (percent: number, step: number) => Math.min(100, Math.max(25, percent + 5 * step))
+// Valeur voisine dans la liste (celles de YouTube, par exemple), bornée à ses extrémités.
+export function stepSpeed(percent: number, step: number, list = speeds) {
+  const next = step > 0 ? list.find((s) => s > percent) : list.findLast((s) => s < percent)
+  return next ?? (step > 0 ? list[list.length - 1] : list[0])
+}
 export const speedText = (percent: number) => `${percent} %` // espace fine insécable
 
 export interface Loop {

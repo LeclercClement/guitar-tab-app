@@ -1,15 +1,18 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, type Song, type StoredFile } from './library.ts'
 import type { Marker } from './player.ts'
 import { readSongFile, saveSong } from './storage.ts'
-import VideoPlayer from './VideoPlayer.tsx'
+import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
+import { parseYouTube, youtubeError } from './youtube.ts'
 
 const defaultSplit = { side: 50, stacked: 40 }
 type Layout = keyof typeof defaultSplit
 
 const storedSplit = (layout: Layout) =>
   clampSplit(Number(localStorage.getItem(`split-${layout}`)) || defaultSplit[layout])
+
+const PdfViewer = lazy(() => import('./PdfViewer.tsx'))
 
 const missingText = 'Fichier introuvable sur cet appareil. Réimportez le dossier Guitare.'
 
@@ -59,18 +62,100 @@ function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
       </p>
     )
   }
-  // Le morceau est modifié sur place : la liste de l'appli le garde à jour sans recharger la vidéo.
-  const saveMarkers = (markers: Marker[]) =>
-    saveSong({ ...song, markers }).then(() => {
-      song.markers = markers
-    })
-  return <VideoPlayer src={url} onError={() => setError(true)} markers={song.markers} onMarkersChange={saveMarkers} />
+  return <VideoPlayer src={url} onError={() => setError(true)} markers={song.markers} onMarkersChange={saveMarkers(song)} />
 }
 
-function TabPane({ song, file }: { song: Song; file: StoredFile }) {
-  const { missing } = useFileUrl(song, file)
+// Le morceau est modifié sur place : la liste de l'appli le garde à jour sans recharger la vidéo.
+const saveMarkers = (song: Song) => (markers: Marker[]) =>
+  saveSong({ ...song, markers }).then(() => {
+    song.markers = markers
+  })
+
+// Titre et message de chaque erreur YouTube (voir youtubeError).
+const youtubeErrors: Record<string, [string, string]> = {
+  offline: ['Hors connexion', 'La vidéo YouTube a besoin d’Internet. Elle se chargera dès le retour de la connexion.'],
+  invalid: ['Lien YouTube invalide', 'Vérifiez le lien dans youtube.txt, puis réimportez le dossier.'],
+  100: ['Vidéo introuvable', 'Elle a peut-être été supprimée ou rendue privée.'],
+  101: ['Lecture impossible dans l’appli', 'Le propriétaire de cette vidéo n’autorise sa lecture que sur YouTube.'],
+  other: ['Lecture impossible', 'YouTube n’a pas pu lire cette vidéo.'],
+}
+// Ajoute la position courante (t=<secondes>) au lien.
+function linkAt(link: string, seconds: number) {
+  try {
+    const url = new URL(link)
+    url.searchParams.set('t', `${Math.floor(seconds)}`)
+    return url.href
+  } catch {
+    return link
+  }
+}
+
+function YouTubePane({ song, youtube, error, onError, controlRef }: { song: Song; youtube?: { id: string; start: number }; error?: string; onError: (e?: string) => void; controlRef: { current: PlayerControl | null } }) {
+  const [attempt, setAttempt] = useState(0)
+  const failure = !youtube ? 'invalid' : error
+  const retry = useCallback(() => {
+    onError(undefined)
+    setAttempt((a) => a + 1)
+  }, [onError])
+  // Nouvel essai automatique au retour de la connexion.
+  useEffect(() => {
+    if (failure !== 'offline') return
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [failure, retry])
+  if (failure) {
+    const [title, text] = youtubeErrors[failure]
+    return (
+      <Placeholder
+        title={title}
+        icon={
+          <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v6M12 16.5v.5" />
+          </>
+        }
+      >
+        <p className="secondary" role="alert">
+          {text}
+        </p>
+        {failure === 'offline' ? (
+          <button className="text-button" onClick={retry}>
+            Réessayer
+          </button>
+        ) : (
+          failure !== 'invalid' && (
+            <a href={song.youtubeUrl} target="_blank" rel="noreferrer" className="link">
+              Ouvrir dans YouTube
+            </a>
+          )
+        )}
+      </Placeholder>
+    )
+  }
+  return (
+    <VideoPlayer
+      key={attempt}
+      youtube={youtube}
+      onError={(code) => onError(youtubeError(code ?? 5))}
+      markers={song.markers}
+      onMarkersChange={saveMarkers(song)}
+      controlRef={controlRef}
+    />
+  )
+}
+
+function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVideo: boolean }) {
+  const { url, missing } = useFileUrl(song, file)
   if (missing) return <p className="pane-message" role="alert">{missingText}</p>
-  const kind = fileKind(file.name) === 'pdf' ? 'PDF' : 'Guitar Pro'
+  const loading = <p className="loading">Chargement…</p>
+  if (fileKind(file.name) === 'pdf') {
+    if (!url) return loading
+    return (
+      <Suspense fallback={loading}>
+        <PdfViewer key={url} url={url} pageKeys={!hasVideo} />
+      </Suspense>
+    )
+  }
   return (
     <Placeholder
       title={file.name}
@@ -81,7 +166,7 @@ function TabPane({ song, file }: { song: Song; file: StoredFile }) {
         </>
       }
     >
-      <p className="secondary">Affichage des tablatures {kind} bientôt disponible.</p>
+      <p className="secondary">Affichage des tablatures Guitar Pro bientôt disponible.</p>
     </Placeholder>
   )
 }
@@ -93,6 +178,10 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   const [tabIndex, setTabIndex] = useState(0)
   const tab = tabs[tabIndex]
   const hasVideo = !!video || !!song.youtubeUrl
+  const youtube = useMemo(() => (song.youtubeUrl ? parseYouTube(song.youtubeUrl) : undefined), [song.youtubeUrl])
+  const [youtubeFailure, setYoutubeFailure] = useState(() => (navigator.onLine === false ? 'offline' : undefined))
+  const playerControl = useRef<PlayerControl>(null)
+  const showYouTube = !video && !!youtube && !youtubeFailure
 
   const [stacked, setStacked] = useState(false)
   const layout: Layout = stacked ? 'stacked' : 'side'
@@ -164,21 +253,8 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     </div>
   ) : (
     song.youtubeUrl && (
-      <div className="pane">
-        <Placeholder
-          title="Vidéo YouTube"
-          icon={
-            <>
-              <circle cx="12" cy="12" r="9" />
-              <path d="M10 8.5v7l5.5-3.5z" />
-            </>
-          }
-        >
-          <a href={song.youtubeUrl} target="_blank" rel="noreferrer" className="link">
-            Ouvrir dans YouTube
-          </a>
-          <p className="secondary">Lecture dans l’appli bientôt disponible.</p>
-        </Placeholder>
+      <div className="pane video-pane">
+        <YouTubePane song={song} youtube={youtube} error={youtubeFailure} onError={setYoutubeFailure} controlRef={playerControl} />
       </div>
     )
   )
@@ -196,6 +272,25 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
           {song.name}
           {song.artist && <span className="secondary"> · {song.artist}</span>}
         </h1>
+        {showYouTube && (
+          <a
+            className="icon-button"
+            href={song.youtubeUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Ouvrir dans YouTube"
+            title="Ouvrir dans YouTube"
+            onClick={(e) => {
+              const control = playerControl.current
+              e.currentTarget.href = linkAt(song.youtubeUrl!, control?.time() ?? 0)
+              control?.pause()
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+            </svg>
+          </a>
+        )}
         {tabs.length > 1 && (
           <>
             {tabs.length <= 3 && (
@@ -268,7 +363,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
           )}
           {tab && (
             <div className="pane tab-pane">
-              <TabPane song={song} file={tab} />
+              <TabPane song={song} file={tab} hasVideo={hasVideo} />
             </div>
           )}
         </main>
