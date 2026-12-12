@@ -1,31 +1,40 @@
+import { alphaTab } from '@coderline/alphatab-vite'
 import react from '@vitejs/plugin-react'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-// Ressources de pdf.js (décodeurs wasm des PDF scannés, polices standard, cmaps, profils ICC), servies sous
-// pdfjs/<dossier>/ depuis node_modules : rien de copié dans le dépôt, aucun CDN.
-const pdfjsRoot = 'node_modules/pdfjs-dist'
-const pdfjsDirs = ['wasm', 'standard_fonts', 'cmaps', 'iccs']
-function pdfjsAssets(): Plugin {
+// Ressources de pdf.js (décodeurs wasm des PDF scannés, polices standard, cmaps, profils ICC) et d'alphaTab
+// (police Bravura, soundfont), servies sous <dossier>/ depuis node_modules : rien de copié dans le dépôt, aucun CDN.
+const assetDirs: Record<string, string> = {
+  'pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
+  'pdfjs/standard_fonts': 'node_modules/pdfjs-dist/standard_fonts',
+  'pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps',
+  'pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
+  'alphatab/font': 'node_modules/@coderline/alphatab/dist/font',
+  'alphatab/soundfont': 'node_modules/@coderline/alphatab/dist/soundfont',
+}
+// alphaTab : seulement ce que Safari lit (woff2, woff, otf), la soundfont utilisée et les licences.
+const skipped = /^Bravura\.(svg|eot)$|^sonivox\.sf2$/
+function libraryAssets(): Plugin {
   return {
-    name: 'pdfjs-assets',
+    name: 'library-assets',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const m = req.url?.split('?')[0].match(/\/pdfjs\/([a-z_]+)\/([\w.-]+)$/)
-        if (!m || !pdfjsDirs.includes(m[1])) return next()
+        const m = req.url?.split('?')[0].match(/\/(\w+\/[a-z_]+)\/([\w.-]+)$/)
+        if (!m || !assetDirs[m[1]]) return next()
         try {
-          res.end(readFileSync(join(pdfjsRoot, m[1], m[2])))
+          res.end(readFileSync(join(assetDirs[m[1]], m[2])))
         } catch {
           next()
         }
       })
     },
     generateBundle() {
-      for (const dir of pdfjsDirs)
-        for (const name of readdirSync(join(pdfjsRoot, dir)))
-          this.emitFile({ type: 'asset', fileName: `pdfjs/${dir}/${name}`, source: readFileSync(join(pdfjsRoot, dir, name)) })
+      for (const [dir, source] of Object.entries(assetDirs))
+        for (const name of readdirSync(source).filter((n) => !skipped.test(n)))
+          this.emitFile({ type: 'asset', fileName: `${dir}/${name}`, source: readFileSync(join(source, name)) })
     },
   }
 }
@@ -33,13 +42,14 @@ function pdfjsAssets(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   base: '/guitar-tab-app/',
-  plugins: [react(), pdfjsAssets()],
+  // alphaTab : son plugin prépare le worker et l'audio worklet ; ses ressources passent par libraryAssets.
+  plugins: [react(), libraryAssets(), alphaTab({ assetOutputDir: false })],
   // SoundTouch vit dans un dossier « .dist » : sans ce renommage, son morceau serait un fichier caché, que le
   // déploiement sur GitHub Pages ignore.
   build: {
     rollupOptions: { output: { chunkFileNames: (c) => `assets/${c.name.replace(/^\./, '')}-[hash].js` } },
-    // Le morceau PdfViewer (pdf.js) est chargé à la demande (506 kB).
-    chunkSizeWarningLimit: 510,
+    // Les morceaux PdfViewer (pdf.js, 506 kB) et alphaTab (1,25 MB) sont chargés à la demande.
+    chunkSizeWarningLimit: 1260,
   },
   test: { environment: 'jsdom' },
 })

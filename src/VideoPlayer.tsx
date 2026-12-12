@@ -2,7 +2,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url'
 import {
+  activate,
+  activeOwner,
   addMarker,
+  commonKey,
+  type ActiveDetail,
   centsText,
   currentMarker,
   markerName,
@@ -25,6 +29,7 @@ import {
   stepCents,
   stepSemitones,
   stepSpeed,
+  tip,
   type Loop,
 } from './player.ts'
 import { buffering, ended, loadYouTubeApi, playing as ytPlaying, youtubeMedia, youtubeSpeeds, type YouTubePlayer } from './youtube.ts'
@@ -38,7 +43,7 @@ declare global {
 
 const pitchFailure = 'Changement de hauteur indisponible sur cet appareil.'
 
-function Icon({ children }: { children: ReactNode }) {
+export function Icon({ children }: { children: ReactNode }) {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {children}
@@ -58,8 +63,6 @@ const Jump5 = ({ forward }: { forward?: boolean }) => (
     </text>
   </Icon>
 )
-
-const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })
 
 const saveFailure = 'Repères non enregistrés : ils seront perdus à la fermeture.'
 const frameFailure = 'Image par image indisponible avec YouTube.'
@@ -113,6 +116,8 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const [fullscreen, setFullscreen] = useState(false)
   const [message, setMessage] = useState('')
   const [ytReady, setYtReady] = useState(false)
+  const [active, setActive] = useState(true)
+  const [me] = useState(() => ({}))
   const frame = useRef(1 / 30) // durée d'une image, mesurée dès que possible
   const ready = Number.isFinite(duration)
   const canFullscreen = document.fullscreenEnabled
@@ -161,6 +166,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
             },
             onStateChange: ({ data }) => {
               setPlaying(data === ytPlaying || data === buffering)
+              if (data === ytPlaying) activate(me, true)
               if (data === ended) endedRef.current()
             },
             onError: ({ data }) => onError(data),
@@ -270,6 +276,20 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
       },
     )
   }
+
+  // Un autre lecteur touché ou lancé : celui-ci n'est plus actif, et se met en pause si l'autre joue.
+  useEffect(() => {
+    const onActive = ({ detail }: CustomEvent<ActiveDetail>) => {
+      setActive(detail.owner === me)
+      if (detail.owner !== me && detail.playing) (ytRef.current?.media ?? videoRef.current)?.pause()
+    }
+    window.addEventListener('player-active', onActive as EventListener)
+    activate(me)
+    return () => {
+      window.removeEventListener('player-active', onActive as EventListener)
+      if (activeOwner === me) activate(null)
+    }
+  }, [me])
 
   useEffect(() => {
     const onChange = () => setFullscreen(!!rootRef.current && document.fullscreenElement === rootRef.current)
@@ -395,6 +415,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     ) {
       return
     }
+    if (!active && commonKey(key, event)) return
     const now = video().currentTime
     if (event.repeat && [' ', 'l', 'f', 'm', 'Backspace'].includes(key)) return
     if (t instanceof HTMLInputElement && (key === 'ArrowUp' || key === 'ArrowDown')) return
@@ -501,7 +522,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const current = currentMarker(markers, time)
 
   return (
-    <div className="player" ref={rootRef} tabIndex={-1}>
+    <div className={`player${active ? ' active' : ''}`} ref={rootRef} tabIndex={-1} onPointerDown={() => activate(me)}>
       <div className="player-video">
         {youtube ? (
           <div className="youtube" ref={ytHostRef} />
@@ -522,7 +543,10 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
               setTime(e.currentTarget.currentTime)
               checkLoop(e.currentTarget.currentTime)
             }}
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              setPlaying(true)
+              activate(me, true)
+            }}
             onPause={() => setPlaying(false)}
             onEnded={onEnded}
             onError={() => onError()}

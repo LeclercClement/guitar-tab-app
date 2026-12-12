@@ -13,6 +13,7 @@ const storedSplit = (layout: Layout) =>
   clampSplit(Number(localStorage.getItem(`split-${layout}`)) || defaultSplit[layout])
 
 const PdfViewer = lazy(() => import('./PdfViewer.tsx'))
+const GpPlayer = lazy(() => import('./GpPlayer.tsx'))
 
 const missingText = 'Fichier introuvable sur cet appareil. Réimportez le dossier Guitare.'
 
@@ -144,30 +145,41 @@ function YouTubePane({ song, youtube, error, onError, controlRef }: { song: Song
   )
 }
 
+const docIcon = (
+  <>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M9 13h6M9 17h6" />
+  </>
+)
+const gpErrors = {
+  unreadable: ['Fichier Guitar Pro illisible', "Ce fichier est peut-être endommagé ou d'une version non prise en charge (Guitar Pro 3 à 8). Ouvrez-le dans Guitar Pro pour vérifier."],
+  empty: ['Partition vide', 'Ce fichier ne contient aucune piste.'],
+}
+
 function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVideo: boolean }) {
   const { url, missing } = useFileUrl(song, file)
+  const [gpError, setGpError] = useState<{ url: string; kind: keyof typeof gpErrors }>()
   if (missing) return <p className="pane-message" role="alert">{missingText}</p>
   const loading = <p className="loading">Chargement…</p>
-  if (fileKind(file.name) === 'pdf') {
-    if (!url) return loading
+  if (!url) return loading
+  if (gpError?.url === url) {
+    const [title, text] = gpErrors[gpError.kind]
     return (
-      <Suspense fallback={loading}>
-        <PdfViewer key={url} url={url} pageKeys={!hasVideo} />
-      </Suspense>
+      <Placeholder title={title} icon={docIcon}>
+        <p className="secondary" role="alert">
+          {text}
+        </p>
+      </Placeholder>
     )
   }
   return (
-    <Placeholder
-      title={file.name}
-      icon={
-        <>
-          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-          <path d="M14 3v5h5M9 13h6M9 17h6" />
-        </>
-      }
-    >
-      <p className="secondary">Affichage des tablatures Guitar Pro bientôt disponible.</p>
-    </Placeholder>
+    <Suspense fallback={loading}>
+      {fileKind(file.name) === 'pdf' ? (
+        <PdfViewer key={url} url={url} pageKeys={!hasVideo} />
+      ) : (
+        <GpPlayer key={url} url={url} onError={(kind) => setGpError({ url, kind })} />
+      )}
+    </Suspense>
   )
 }
 
@@ -202,9 +214,16 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   }, [song])
 
   useEffect(() => {
-    // Échap déjà traité par le lecteur vidéo (bulle, plein écran) : pas de retour.
+    // Échap déjà traité par le lecteur vidéo (bulle, plein écran) ou bulle ouverte (elle se ferme seule) : pas de retour.
+    const popoverOpen = () => {
+      try {
+        return !!document.querySelector(':popover-open')
+      } catch {
+        return false // sélecteur inconnu (jsdom)
+      }
+    }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || popoverOpen()) return
       const fullscreen = document.fullscreenElement
       if ((event.metaKey && event.key === '[') || (event.key === 'Escape' && !fullscreen)) {
         event.preventDefault()

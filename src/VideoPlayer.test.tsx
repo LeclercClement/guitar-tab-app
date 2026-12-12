@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import * as player from './player.ts'
 import VideoPlayer from './VideoPlayer.tsx'
 
 afterEach(cleanup)
@@ -247,4 +248,28 @@ test('YouTube : même barre, vitesses de YouTube, commandes absentes annoncées'
   expect(player.state).toBe(1)
   vi.useRealTimers()
   delete window.YT
+})
+
+test('lecteur actif : annoncé au montage, retiré au démontage, mis en pause par un autre lecteur', () => {
+  const { container, unmount } = render(<VideoPlayer src="video.mp4" onError={() => {}} />)
+  const owner = player.activeOwner
+  expect(owner).not.toBeNull()
+  const video = container.querySelector('video')!
+  let paused = false
+  Object.defineProperties(video, { duration: { value: 60 }, paused: { get: () => paused } })
+  video.play = vi.fn(async () => {})
+  video.pause = vi.fn(() => {
+    paused = true
+  })
+  fireEvent.loadedMetadata(video)
+
+  act(() => player.activate({}, true))
+  expect(video.pause).toHaveBeenCalled()
+  act(() => player.activate({}))
+  press(' ')
+  expect(video.play).not.toHaveBeenCalled()
+
+  act(() => player.activate(owner))
+  unmount()
+  expect(player.activeOwner).toBeNull()
 })

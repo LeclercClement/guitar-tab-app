@@ -8,6 +8,7 @@ import {
   nudgeMarker,
   previousMarker,
   centsText,
+  commonKey,
   formatTime,
   frameTarget,
   pitchHelp,
@@ -128,4 +129,14 @@ test('repères : précédent, suivant, section, décalage, nom', () => {
   expect(nudgeMarker([{ time: 10 }, { time: 10.5 }], 0, 0.1, 245)[0].time).toBe(10)
   expect(markerName(markers[0])).toBe('Intro')
   expect(markerName(markers[2])).toBe('1:23')
+})
+
+test('touches communes aux deux lecteurs', () => {
+  const plain = { shiftKey: false, altKey: false }
+  expect(commonKey(' ', plain)).toBe(true)
+  expect(commonKey('a', plain)).toBe(true)
+  expect(commonKey('m', plain)).toBe(false)
+  expect(commonKey('ArrowUp', { ...plain, shiftKey: true })).toBe(false)
+  expect(commonKey('ArrowLeft', { ...plain, altKey: true })).toBe(false)
+  expect(commonKey('ArrowLeft', plain)).toBe(true)
 })

@@ -126,3 +126,26 @@ export function nudgeMarker(markers: Marker[], i: number, delta: number, duratio
 
 // Sans nom, le temps tient lieu de nom.
 export const markerName = (m: Marker) => m.name || formatTime(m.time)
+
+// Deux lecteurs à l'écran (vidéo et Guitar Pro) : le dernier touché ou lancé devient actif et reçoit les
+// touches communes ; lancer l'un met l'autre en pause.
+// Le lecteur vidéo s'annonce au montage et se retire (null) au démontage : sans lui, la tablature est active.
+export interface ActiveDetail {
+  owner: object | null
+  playing: boolean
+}
+export let activeOwner: object | null = null
+export function activate(owner: object | null, playing = false) {
+  activeOwner = owner
+  window.dispatchEvent(new CustomEvent<ActiveDetail>('player-active', { detail: { owner, playing } }))
+}
+
+// Touches données au lecteur actif seulement ; les autres restent à leur lecteur (fiche étape 7).
+export function commonKey(key: string, event: { shiftKey: boolean; altKey: boolean }) {
+  if (['ArrowUp', 'ArrowDown'].includes(key)) return !event.shiftKey
+  if (['ArrowLeft', 'ArrowRight'].includes(key)) return !event.altKey
+  return [' ', '0', 'à', 'Home', '-', '+', '=', 'a', 'b', 'l', 'Backspace'].includes(key)
+}
+
+// Libellé et bulle d'aide avec le raccourci : « Lecture (Espace) ».
+export const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })

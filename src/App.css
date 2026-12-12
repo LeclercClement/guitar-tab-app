@@ -488,7 +488,8 @@ p.banner {
 }
 
 .video-pane,
-.tab-pane:has(.pdf) {
+.tab-pane:has(.pdf),
+.tab-pane:has(.gp) {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
@@ -1098,4 +1099,117 @@ a.icon-button {
   .zoom-step {
     display: none;
   }
+}
+
+/* Deux lecteurs à l'écran : trait bleu en haut de la barre du lecteur actif (fiche étape 7) */
+.panes:has(.gp):not(.single) .player.active .transport {
+  box-shadow: inset 0 2px var(--accent);
+}
+
+/* Tablature Guitar Pro : papier blanc même en mode sombre, barre sombre de la vidéo dessous */
+.gp-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  color: #000;
+  color-scheme: light;
+}
+
+.gp-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #6e6e73;
+}
+
+.gp .at-cursor-bar {
+  background: rgb(0 102 204 / 0.1);
+}
+
+.gp .at-cursor-beat {
+  background: #0066cc;
+}
+
+.gp .at-selection div {
+  background: rgb(255 214 10 / 0.35);
+}
+
+.gp-status {
+  margin-inline-start: 8px;
+  color: #aeaeb2;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-count {
+  min-width: 7ch;
+  text-align: center;
+}
+
+@container (680px <= width < 800px) {
+  .gp .transport-group {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .gp .speed-group,
+  .gp .loop-group {
+    flex: 1 1 auto;
+  }
+
+  .gp-status {
+    white-space: nowrap;
+  }
+}
+
+.gp .transport {
+  anchor-name: --gp-transport;
+}
+
+@supports (position-area: top) {
+  .gp .loop-popover {
+    position-anchor: --gp-transport;
+  }
+}
+
+.player .tracks-button {
+  width: 44px;
+  margin-inline-start: 0;
+}
+
+@container (width < 360px) {
+  .gp-status {
+    display: none;
+  }
+}
+
+.tracks-popover .track-name {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 12ch;
+  padding-inline: 8px;
+  text-align: start;
+}
+
+.tracks-popover .track-name span {
+  display: inline-block;
+  width: 1em;
+}
+
+.player .track-toggle {
+  font-weight: 700;
+}
+
+.player .track-toggle[aria-pressed='true'] {
+  background: #fff;
+  color: #000;
+}
+
+.tracks-size {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgb(255 255 255 / 0.15);
 }

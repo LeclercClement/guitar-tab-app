@@ -11,12 +11,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@coderline/alphatab": "1.9.0",
     "@soundtouchjs/audio-worklet": "^2.1.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@coderline/alphatab-vite": "1.9.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
