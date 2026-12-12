@@ -21,12 +21,14 @@ import {
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, copyFile, loadSongs, removeFiles, removeSong, saveSong, updateSong } from './storage.ts'
+import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, updateSong } from './storage.ts'
+import { backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
 const selectedKey = 'selectedSong'
 const installDismissedKey = 'installHintDismissed'
+const reminderDismissedKey = 'unsavedReminderDismissed' // nombre de morceaux modifiés à la fermeture du rappel
 
 const texts = {
   noSongs: 'Aucun morceau trouvé dans ce dossier. Choisissez le dossier Guitare, organisé en Artiste/Morceau.',
@@ -36,6 +38,8 @@ const texts = {
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
   wrongFolder: 'Aucun morceau retiré : ce dossier n’a aucun morceau en commun avec l’appli. Vérifiez que vous avez choisi le dossier Guitare.',
   statusError: 'L’état du morceau n’a pas pu être enregistré.',
+  saved: 'Réglages sauvegardés. Gardez le fichier à la racine du dossier Guitare dans iCloud Drive : ils seront restaurés si vous réinstallez l’appli.',
+  badBackup: 'Fichier de sauvegarde illisible : réglages non restaurés.',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
 }
 
@@ -79,6 +83,7 @@ function App() {
   const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null)
   const [installHint, setInstallHint] = useState(false)
   const [usage, setUsage] = useState<number>()
+  const [reminderDismissed, setReminderDismissed] = useState(() => Number(localStorage.getItem(reminderDismissedKey)))
   // Le morceau ouvert vient de l'adresse (#morceau=…) : Précédent, ⌘[ et le rechargement fonctionnent.
   const [openId, setOpenId] = useState(() => songIdFromHash(location.hash))
   const inputRef = useRef<HTMLInputElement>(null)
@@ -173,13 +178,17 @@ function App() {
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && searchRef.current && openId === null) {
         event.preventDefault()
         searchRef.current.focus()
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && !event.repeat && !dialogRef.current?.open && !importing && openId === null && songs?.length) {
+        event.preventDefault()
+        saveBackup()
       } else if (event.key === 'Escape' && importing) {
         cancelImport()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [importing, openId])
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- saveBackup ne dépend que de songs
+  }, [importing, openId, songs])
 
   function cancelImport() {
     cancelRef.current = true
@@ -215,6 +224,19 @@ function App() {
       await reloadSongs().catch(() => {}) // un morceau retiré n'est plus ouvrable pendant la copie
     }
     if (gone.length) setMissing(null)
+
+    // Réglages sauvegardés, restaurés pour les morceaux ajoutés par cet import.
+    let backup: Backup = {}
+    let badBackup = false
+    const backupFile = latestBackupFile(files)
+    if (backupFile) {
+      try {
+        backup = parseBackup(await backupFile.text())
+      } catch {
+        badBackup = true
+      }
+    }
+    let restored = 0
 
     // Ce qui a changé depuis le dernier import, et les fichiers à recopier.
     const plans = []
@@ -275,7 +297,9 @@ function App() {
         const files = all.flatMap((f) =>
           failedHere.has(f) ? [] : pending.has(f) ? (old?.files.filter((o) => o.name === f.name) ?? []) : [toStoredFile(f)],
         )
-        await saveSong(importedSong(group, old, files, youtubeUrl))
+        const saved = old ? undefined : Object.hasOwn(backup, group.id) ? backup[group.id] : undefined
+        await saveSong(importedSong(group, old ?? saved, files, youtubeUrl))
+        if (saved) restored++
         if (old) updated++
         else added++
         if (noSpace) break
@@ -287,7 +311,9 @@ function App() {
         if (wrongFolder) text += ` ${texts.wrongFolder}`
         text += notRemovedText
         if (failed.length) text += ` Fichiers illisibles, non importés : ${failed.join(', ')}.`
-        setNotice({ text, alert: notRemoved.length > 0 || wrongFolder })
+        if (restored) text += ` Réglages restaurés pour ${plural(restored, 'morceau', 'morceaux')}.`
+        if (badBackup) text += ` ${texts.badBackup}`
+        setNotice({ text, alert: notRemoved.length > 0 || wrongFolder || badBackup })
       }
     } catch (error) {
       setNotice({ text: `L’import a échoué : ${(error as Error).message}${notRemovedText}`, alert: true })
@@ -348,6 +374,8 @@ function App() {
     try {
       await clearAll()
       localStorage.removeItem(selectedKey)
+      clearUnsaved()
+      resetReminder()
       setSelectedId(null)
       setNotice(null)
     } catch (error) {
@@ -356,12 +384,49 @@ function App() {
     await reloadSongs().catch(() => {})
   }
 
+  function resetReminder() {
+    localStorage.removeItem(reminderDismissedKey)
+    setReminderDismissed(0)
+  }
+
+  // Aucun await avant share() : Safari exige un geste récent de l'utilisateur.
+  function saveBackup() {
+    menuRef.current?.hidePopover?.()
+    const fail = (error: Error) => setNotice({ text: `La sauvegarde a échoué : ${error.message}.`, alert: true })
+    const done = () => {
+      clearUnsaved()
+      resetReminder()
+      setNotice({ text: texts.saved })
+    }
+    try {
+      const file = new File([buildBackup(songs ?? [])], backupFileName, { type: 'application/json' })
+      if (window.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file] }).then(done, (error: Error) => error.name !== 'AbortError' && fail(error))
+        return
+      }
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = backupFileName
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      done()
+    } catch (error) {
+      fail(error as Error)
+    }
+  }
+
+  function dismissReminder() {
+    localStorage.setItem(reminderDismissedKey, String(unsaved))
+    setReminderDismissed(unsaved)
+  }
+
   function dismissInstallHint() {
     localStorage.setItem(installDismissedKey, '1')
     setInstallHint(false)
   }
 
   const hasSongs = !!songs?.length
+  const unsaved = unsavedCount() // relu à chaque rendu : SongView et le rond d'état passent par updateSong
   // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
   const sections: { artist: string; songs: Song[] }[] = []
   const shown = songs && filterSongs(songs, query, filter)
@@ -391,6 +456,9 @@ function App() {
                 ⋯
               </button>
               <div id="menu" popover="auto" ref={menuRef} className="menu">
+                <button className="menu-item" aria-keyshortcuts="Meta+S" onClick={saveBackup}>
+                  Sauvegarder les réglages…
+                </button>
                 <button
                   className="menu-item destructive-text"
                   onClick={() => {
@@ -434,6 +502,18 @@ function App() {
           <div className="banner">
             <p>{navigator.maxTouchPoints > 1 ? texts.installIpad : texts.installMac}</p>
             <button className="icon-button" aria-label="Fermer" onClick={dismissInstallHint}>
+              ×
+            </button>
+          </div>
+        )}
+
+        {hasSongs && !importing && unsaved >= 5 && unsaved > reminderDismissed && (
+          <div className="banner">
+            <p>{plural(unsaved, 'morceau a', 'morceaux ont')} des réglages non sauvegardés.</p>
+            <button className="text-button" onClick={saveBackup}>
+              Sauvegarder
+            </button>
+            <button className="icon-button" aria-label="Fermer" onClick={dismissReminder}>
               ×
             </button>
           </div>

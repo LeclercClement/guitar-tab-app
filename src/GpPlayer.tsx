@@ -174,8 +174,14 @@ export default function GpPlayer({ url, onError, settings, onSettingsChange }: P
   }, [loop, looping, rendered, sound])
 
   // Enregistrés à chaque changement, une fois la partition lue (l'écran du morceau ignore une valeur identique).
+  // La première valeur une fois prête (celle de l'ouverture) n'est pas enregistrée : ouvrir n'est pas modifier.
+  const savedSettings = useRef<string>(undefined)
   useEffect(() => {
-    if (ready) onSettingsChange?.({ speed, scale, track: shown, mute, solo, loop, looping })
+    if (!ready) return
+    const value = { speed, scale, track: shown, mute, solo, loop, looping }
+    const json = JSON.stringify(value)
+    if (savedSettings.current !== undefined && json !== savedSettings.current) onSettingsChange?.(value)
+    savedSettings.current = json
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, speed, scale, shown, mute, solo, loop, looping])
 

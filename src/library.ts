@@ -122,13 +122,13 @@ export function planImport(group: SongGroup, old: Song | undefined, youtubeUrl: 
 }
 
 // Morceau enregistré après un import : les fichiers viennent du dossier, les repères et réglages posés dans
-// l'appli restent, sauf les réglages des fichiers disparus.
-export function importedSong(group: SongGroup, old: Song | undefined, files: StoredFile[], youtubeUrl: string | undefined): Song {
+// l'appli restent, sauf les réglages des fichiers disparus. `old` peut aussi être une entrée de sauvegarde.
+export function importedSong(group: SongGroup, old: Partial<Song> | undefined, files: StoredFile[], youtubeUrl: string | undefined): Song {
   const { id, artist, name } = group
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab, settings, metronome: old?.metronome, status: old?.status }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status }
 }
 
 // État de travail : le rond de la liste passe à l'état suivant à chaque toucher.

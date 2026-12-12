@@ -175,6 +175,12 @@ button:not(:disabled):active {
   border-radius: 8px;
 }
 
+/* Ligne de séparation avant l'action destructive */
+.menu-item + .menu-item {
+  border-top: 0.5px solid var(--separator);
+  border-radius: 0 0 8px 8px;
+}
+
 .content {
   padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }

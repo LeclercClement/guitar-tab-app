@@ -34,7 +34,29 @@ export async function updateSong(song: Song, patch: (stored: Song) => Partial<So
     request.onsuccess = () => request.result && store.put({ ...request.result, ...patch(request.result) })
     return request
   })
+  markUnsaved(song.id) // avant la mise à jour en mémoire : la liste qui se redessine voit déjà le compte à jour
   Object.assign(song, patch(song))
+}
+
+// Morceaux modifiés depuis la dernière sauvegarde des réglages, gardés dans localStorage.
+const unsavedKey = 'unsavedSongs'
+function unsavedIds(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem(unsavedKey) ?? '[]')
+    return Array.isArray(ids) ? ids : []
+  } catch {
+    return []
+  }
+}
+export const unsavedCount = () => unsavedIds().length
+export const clearUnsaved = () => localStorage.removeItem(unsavedKey)
+function markUnsaved(id: string) {
+  const ids = unsavedIds()
+  try {
+    if (!ids.includes(id)) localStorage.setItem(unsavedKey, JSON.stringify([...ids, id]))
+  } catch {
+    // stockage plein ou refusé : seul le compteur est faux, l'enregistrement a réussi
+  }
 }
 
 type SongPath = Pick<Song, 'artist' | 'name'>

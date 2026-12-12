@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadSongs, removeSong, updateSong } from './storage.ts'
+import { loadSongs, removeSong, saveSong, updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
@@ -12,6 +12,8 @@ vi.mock('./storage.ts', () => ({
   copyFile: vi.fn(async () => {}),
   saveSong: vi.fn(async () => {}),
   updateSong: vi.fn(async () => {}),
+  unsavedCount: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]').length,
+  clearUnsaved: () => localStorage.removeItem('unsavedSongs'),
 }))
 
 afterEach(() => {
@@ -157,4 +159,45 @@ test('recherche et filtre d’état, puis « Tout afficher »', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Tout afficher' }))
   expect(screen.getByRole('button', { name: /Hotel California/ })).toBeTruthy()
   expect(screen.getByRole('button', { name: /Halo/ })).toBeTruthy()
+})
+
+test('import : les réglages sauvegardés sont restaurés pour un morceau ajouté', async () => {
+  vi.mocked(saveSong).mockClear()
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Aucun morceau pour l’instant' })
+  const backup = new File([JSON.stringify({ app: 'GuitarTabApp', version: 1, songs: { [song.id]: { status: 'done', tab: 'absent.pdf' } } })], 'GuitarTabApp - sauvegarde.json')
+  Object.defineProperty(backup, 'webkitRelativePath', { value: 'Guitare/GuitarTabApp - sauvegarde.json' })
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [goneFile(), backup] } })
+  expect(await screen.findByText('1 morceau ajouté. Réglages restaurés pour 1 morceau.')).toBeTruthy()
+  expect(vi.mocked(saveSong).mock.calls[0][0]).toMatchObject({ status: 'done', tab: undefined })
+})
+
+test('import : un morceau déjà présent garde ses réglages malgré la sauvegarde', async () => {
+  vi.mocked(saveSong).mockClear()
+  vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song, status: 'learning' }])
+  render(<App />)
+  await screen.findByRole('button', { name: /Hotel California/ })
+  const backup = new File([JSON.stringify({ app: 'GuitarTabApp', version: 1, songs: { [song.id]: { status: 'done' } } })], 'GuitarTabApp - sauvegarde.json')
+  Object.defineProperty(backup, 'webkitRelativePath', { value: 'Guitare/GuitarTabApp - sauvegarde.json' })
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [goneFile(), backup] } })
+  await waitFor(() => expect(saveSong).toHaveBeenCalled())
+  expect(vi.mocked(saveSong).mock.calls[0][0]).toMatchObject({ status: 'learning' })
+  expect(await screen.findByText(/mis à jour/)).toBeTruthy()
+  expect(screen.queryByText(/Réglages restaurés/)).toBeNull()
+})
+
+test('« Sauvegarder les réglages… » télécharge le fichier et remet le compteur à zéro', async () => {
+  localStorage.setItem('unsavedSongs', JSON.stringify(['a', 'b', 'c', 'd', 'e']))
+  vi.mocked(loadSongs).mockResolvedValueOnce([song])
+  URL.createObjectURL = vi.fn(() => 'blob:x')
+  URL.revokeObjectURL = vi.fn()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  render(<App />)
+  expect(await screen.findByText('5 morceaux ont des réglages non sauvegardés.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder les réglages…', hidden: true }))
+  expect(click).toHaveBeenCalledOnce()
+  expect(await screen.findByText(/Réglages sauvegardés\./)).toBeTruthy()
+  expect(screen.queryByText(/non sauvegardés/)).toBeNull()
+  expect(localStorage.getItem('unsavedSongs')).toBeNull()
+  click.mockRestore()
 })

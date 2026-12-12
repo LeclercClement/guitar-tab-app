@@ -214,8 +214,13 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   }, [isYouTube])
 
   // Enregistrés à chaque changement (l'écran du morceau ignore une valeur identique) ; jamais à chaque image.
+  // Valeurs d'ouverture ignorées : un morceau simplement ouvert ne compte pas comme modifié.
+  const savedSettings = useRef(JSON.stringify({ speed, semis, cents, loop, looping }))
   useEffect(() => {
-    onSettingsChange?.({ speed, semis, cents, loop, looping })
+    const value = { speed, semis, cents, loop, looping }
+    if (JSON.stringify(value) === savedSettings.current) return
+    savedSettings.current = JSON.stringify(value)
+    onSettingsChange?.(value)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speed, semis, cents, loop, looping])
 

@@ -1,0 +1,39 @@
+// Sauvegarde des réglages dans un fichier JSON (jamais les fichiers des morceaux), et sa lecture à l'import.
+import type { Song } from './library.ts'
+
+export const backupFields = ['status', 'markers', 'split', 'tab', 'settings', 'metronome'] as const
+export type SongSettings = Partial<Pick<Song, (typeof backupFields)[number]>>
+export type Backup = Record<string, SongSettings>
+
+export const backupFileName = 'GuitarTabApp - sauvegarde.json'
+
+// Seuls les champs présents, et seuls les morceaux qui en ont au moins un.
+export function buildBackup(songs: Song[], savedAt = new Date()): string {
+  const entries = songs.flatMap((song) => {
+    const fields = backupFields.filter((field) => song[field] !== undefined).map((field) => [field, song[field]])
+    return fields.length ? [[song.id, Object.fromEntries(fields)]] : []
+  })
+  return JSON.stringify({ app: 'GuitarTabApp', version: 1, savedAt: savedAt.toISOString(), songs: Object.fromEntries(entries) })
+}
+
+// Lève une erreur si le fichier n'est pas une sauvegarde lisible de cette version.
+export function parseBackup(text: string): Backup {
+  const data = JSON.parse(text)
+  if (data?.app !== 'GuitarTabApp' || data.version !== 1 || typeof data.songs !== 'object' || !data.songs || Array.isArray(data.songs)) {
+    throw new Error('sauvegarde inconnue')
+  }
+  const isObject = (value: unknown) => typeof value === 'object' && value !== null
+  const entries = Object.entries(data.songs as Record<string, unknown>).flatMap(([id, settings]) => {
+    if (!isObject(settings) || Array.isArray(settings)) return []
+    const { markers, ...rest } = settings as SongSettings
+    return [[id, Array.isArray(markers) ? { ...rest, markers } : rest]]
+  })
+  return Object.fromEntries(entries)
+}
+
+// Le fichier GuitarTabApp*.json le plus récent posé à la racine du dossier choisi.
+export function latestBackupFile(files: File[]): File | undefined {
+  return files
+    .filter((f) => f.webkitRelativePath.split('/').length === 2 && /^GuitarTabApp.*\.json$/i.test(f.name))
+    .sort((a, b) => b.lastModified - a.lastModified)[0]
+}

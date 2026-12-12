@@ -284,3 +284,10 @@ test('filterSongs : casse et accents ignorés, artiste ou morceau, filtre d’é
   expect(ids('', 'todo')).toEqual(['Take It Easy'])
   expect(ids('eagles', 'done')).toEqual([])
 })
+
+test('importedSong ignore une tablature choisie absente du dossier', () => {
+  const group = { id: 'A/B', artist: 'A', name: 'B', tabs: [] }
+  const file = { name: 'b.pdf', size: 1, lastModified: 1, type: '' }
+  expect(importedSong(group, { tab: 'b.pdf' }, [file], undefined).tab).toBe('b.pdf')
+  expect(importedSong(group, { tab: 'disparu.pdf' }, [file], undefined).tab).toBeUndefined()
+})

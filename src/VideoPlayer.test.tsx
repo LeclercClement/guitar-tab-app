@@ -273,3 +273,11 @@ test('lecteur actif : annoncé au montage, retiré au démontage, mis en pause p
   unmount()
   expect(player.activeOwner).toBeNull()
 })
+
+test('réglages : rien d’enregistré à l’ouverture, seulement quand ils changent', () => {
+  const onSettingsChange = vi.fn()
+  render(<VideoPlayer src="video.mp4" onError={() => {}} onSettingsChange={onSettingsChange} />)
+  expect(onSettingsChange).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Vitesse' }), { target: { value: '75' } })
+  expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ speed: 75 }))
+})
