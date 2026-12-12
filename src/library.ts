@@ -241,3 +241,12 @@ export function keySplit(key: string, value: number, fallback: number): number |
   if (key === 'End') return maxSplit
   if (key === 'Enter') return fallback
 }
+
+// Initiales d'un nom pour le monogramme : « Sultans of Swing » → « SS », sinon la première lettre.
+export function monogram(name: string): string {
+  const initials = name.split(/\s+/).filter((w) => /^[\p{Lu}\p{N}]/u.test(w)).slice(0, 2).map((w) => [...w][0])
+  return initials.length ? initials.join('') : ([...name.trim()][0] ?? '').toLocaleUpperCase('fr')
+}
+
+// Teinte du monogramme (0 à 3) : la même pour tous les morceaux d'un artiste.
+export const tintIndex = (artist: string) => [...artist].reduce((sum, c) => sum + c.codePointAt(0)!, 0) % 4

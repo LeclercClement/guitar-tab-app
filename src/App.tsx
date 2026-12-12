@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import './App.css'
 import {
   bySong,
@@ -9,6 +9,7 @@ import {
   importSummary,
   importedSong,
   missingSongs,
+  monogram,
   nextStatus,
   parseYoutubeUrl,
   planImport,
@@ -17,6 +18,7 @@ import {
   songIdFromHash,
   songLabel,
   statusLabel,
+  tintIndex,
   toStoredFile,
   type Song,
   type StatusFilter,
@@ -61,15 +63,57 @@ const filters: [StatusFilter, string][] = [
 ]
 
 // Rond d'état au trait : vide, à moitié plein, plein avec une coche. La forme change, pas seulement la couleur.
-function StatusIcon({ status }: { status: Song['status'] }) {
+function StatusIcon({ status, size }: { status: Song['status']; size: number }) {
+  const maskId = useId()
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-      <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" />
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
+      {status === 'done' && (
+        // La coche est découpée dans le rond : elle prend la couleur du fond, en clair comme en sombre.
+        <mask id={maskId}>
+          <rect width="22" height="22" fill="#fff" />
+          <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="#000" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </mask>
+      )}
+      <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" mask={status === 'done' ? `url(#${maskId})` : undefined} />
       {status === 'learning' && <path d="M11 1a10 10 0 0 1 0 20z" fill="currentColor" />}
-      {status === 'done' && <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
     </svg>
   )
 }
+
+// Icône « Tous » : trois traits de liste, au trait comme StatusIcon.
+const ListIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 22 22" aria-hidden="true">
+    <path d="M4 6h14M4 11h14M4 16h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+)
+
+const CloseIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+)
+
+function CloseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="icon-button close-button" aria-label="Fermer" onClick={onClick}>
+      <CloseIcon />
+    </button>
+  )
+}
+
+const InfoIcon = () => (
+  <svg className="banner-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 7.5v.01" />
+  </svg>
+)
+
+const WarningIcon = () => (
+  <svg className="banner-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3.5L2.5 20h19z" />
+    <path d="M12 10v4.5M12 17.5v.01" />
+  </svg>
+)
 
 const sortSongs = (songs: Song[]) => songs.sort(bySong)
 
@@ -374,6 +418,12 @@ function App() {
     next.focus()
   }
 
+  // Saut vers un artiste depuis la barre latérale : la section défile en haut, sa première carte prend le focus.
+  function goToArtist(index: number) {
+    document.getElementById(`artist-${index}`)?.scrollIntoView({ block: 'start' })
+    document.querySelector<HTMLButtonElement>(`[aria-labelledby="artist-${index}"] .song`)?.focus({ preventScroll: true })
+  }
+
   async function confirmClear() {
     dialogRef.current?.close()
     try {
@@ -453,12 +503,20 @@ function App() {
           {hasSongs && (
             <>
               {canPickFolder && (
-                <button className="text-button" disabled={importing} onClick={() => inputRef.current?.click()}>
+                <button className="reimport-button" aria-keyshortcuts="Meta+O" disabled={importing} onClick={() => inputRef.current?.click()}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                    <path d="M21 4v5h-5" />
+                  </svg>
                   Réimporter
                 </button>
               )}
-              <button className="icon-button" popoverTarget="menu" aria-label="Plus d’options" disabled={importing}>
-                ⋯
+              <button className="icon-button more-button" popoverTarget="menu" aria-label="Plus d’options" disabled={importing}>
+                <svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true">
+                  <circle cx="2" cy="2" r="2" />
+                  <circle cx="9" cy="2" r="2" />
+                  <circle cx="16" cy="2" r="2" />
+                </svg>
               </button>
               <div id="menu" popover="auto" ref={menuRef} className="menu">
                 <button className="menu-item" aria-keyshortcuts="Meta+S" onClick={saveBackup}>
@@ -486,54 +544,49 @@ function App() {
         <div role="status">
           {applyUpdate && !importing && (
             <div className="banner">
+<InfoIcon />
               <p>Une nouvelle version est prête.</p>
               <button className="text-button" onClick={applyUpdate}>
                 Mettre à jour
               </button>
-              <button className="icon-button" aria-label="Fermer" onClick={() => setApplyUpdate(null)}>
-                ×
-              </button>
+              <CloseButton onClick={() => setApplyUpdate(null)} />
             </div>
           )}
         </div>
         <div role="status">
           {notice && !notice.alert && (
             <div className="banner">
+<InfoIcon />
               <p>{notice.text}</p>
-              <button className="icon-button" aria-label="Fermer" onClick={() => setNotice(null)}>
-                ×
-              </button>
+              <CloseButton onClick={() => setNotice(null)} />
             </div>
           )}
         </div>
         <div role="alert">
           {notice?.alert && (
             <div className="banner banner-error">
+<WarningIcon />
               <p>{notice.text}</p>
-              <button className="icon-button" aria-label="Fermer" onClick={() => setNotice(null)}>
-                ×
-              </button>
+              <CloseButton onClick={() => setNotice(null)} />
             </div>
           )}
         </div>
         {installHint && !importing && (
           <div className="banner">
+<InfoIcon />
             <p>{navigator.maxTouchPoints > 1 ? texts.installIpad : texts.installMac}</p>
-            <button className="icon-button" aria-label="Fermer" onClick={dismissInstallHint}>
-              ×
-            </button>
+            <CloseButton onClick={dismissInstallHint} />
           </div>
         )}
 
         {hasSongs && !importing && unsaved >= 5 && unsaved > reminderDismissed && (
           <div className="banner">
+<InfoIcon />
             <p>{plural(unsaved, 'morceau a', 'morceaux ont')} des réglages non sauvegardés.</p>
             <button className="text-button" onClick={saveBackup}>
               Sauvegarder
             </button>
-            <button className="icon-button" aria-label="Fermer" onClick={dismissReminder}>
-              ×
-            </button>
+            <CloseButton onClick={dismissReminder} />
           </div>
         )}
 
@@ -553,15 +606,16 @@ function App() {
         ) : songs === null ? null : hasSongs ? (
           <>
             <div className="search">
-              <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true">
-                <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                <path d="M11 11l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
               </svg>
               <input
                 ref={searchRef}
                 type="search"
                 placeholder="Rechercher un artiste ou un morceau"
                 aria-label="Rechercher un artiste ou un morceau"
+                aria-keyshortcuts="Meta+F"
                 enterKeyHint="search"
                 autoComplete="off"
                 autoCorrect="off"
@@ -571,14 +625,36 @@ function App() {
                 onKeyDown={(e) => e.key === 'Escape' && search('')}
               />
             </div>
-            <div className="segmented filter" role="radiogroup" aria-label="Afficher">
-              {filters.map(([value, label]) => (
-                <label key={value}>
-                  <input type="radio" name="status-filter" checked={filter === value} onChange={() => search(query, value)} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
+            <nav className="sidebar" aria-label="Bibliothèque">
+              <div className="segmented filter" role="radiogroup" aria-label="Afficher">
+                {filters.map(([value, label]) => (
+                  <label key={value}>
+                    <input type="radio" name="status-filter" checked={filter === value} onChange={() => search(query, value)} />
+                    {value === 'all' ? <ListIcon /> : <StatusIcon status={value === 'todo' ? undefined : value} size={16} />}
+                    <span>{label}</span>
+                    <span className="count" aria-hidden="true">
+                      {filterSongs(songs, query, value).length}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!!sections.length && (
+                <div className="artists">
+                  <h2 className="sidebar-title">Artistes</h2>
+                  {sections.map((section, index) => (
+                    <button key={section.artist} className="artist" onClick={() => goToArtist(index)}>
+                      <span className="monogram" data-tint={tintIndex(section.artist)} aria-hidden="true">
+                        {monogram(section.artist || 'Sans artiste')}
+                      </span>
+                      <span className="artist-name">{section.artist || 'Sans artiste'}</span>
+                      <span className="count" aria-hidden="true">
+                        {section.songs.length}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </nav>
             <p className="visually-hidden" aria-live="polite">
               {announce}
             </p>
@@ -603,26 +679,38 @@ function App() {
                       return (
                         <li key={song.id}>
                           <button
+                            className="song"
+                            aria-current={selected || undefined}
+                            ref={selected ? selectedRef : undefined}
+                            onClick={() => open(song)}
+                          >
+                            <span className="monogram" data-tint={tintIndex(song.artist)} aria-hidden="true">
+                              {monogram(song.name)}
+                            </span>
+                            <span className="song-text">
+                              <span className="song-name">{song.name}</span>
+                              <span className="badges">
+                                {describeSong(song)
+                                  .split(' · ')
+                                  .filter(Boolean)
+                                  .map((badge) => (
+                                    <span key={badge} className="badge">
+                                      {badge}
+                                    </span>
+                                  ))}
+                              </span>
+                            </span>
+                          </button>
+                          <button
                             className="status"
                             data-status={song.status ?? 'todo'}
                             aria-label={`État : ${statusLabel(song.status)}`}
                             title={`État : ${statusLabel(song.status)}. Toucher pour passer à ${statusLabel(nextStatus(song.status))}`}
                             onClick={() => cycleStatus(song)}
                           >
-                            <StatusIcon status={song.status} />
-                          </button>
-                          <button
-                            className="song"
-                            aria-current={selected || undefined}
-                            ref={selected ? selectedRef : undefined}
-                            onClick={() => open(song)}
-                          >
-                            <span className="song-text">
-                              <span className="song-name">{song.name}</span>
-                              <span className="secondary">{describeSong(song)}</span>
-                            </span>
-                            <span className="chevron" aria-hidden="true">
-                              ›
+                            <span className="status-pill">
+                              <StatusIcon status={song.status} size={14} />
+                              {statusLabel(song.status)}
                             </span>
                           </button>
                         </li>
@@ -639,6 +727,13 @@ function App() {
           </>
         ) : (
           <section className="empty">
+            <div className="empty-icon" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+            </div>
             <h2>Aucun morceau pour l’instant</h2>
             <p className="secondary">
               Dans iCloud Drive, créez un dossier Guitare, puis un dossier par artiste et un sous-dossier par
@@ -649,7 +744,10 @@ function App() {
                 Importer le dossier Guitare
               </button>
             ) : (
-              <p className="banner banner-error">{texts.noFolderPicker}</p>
+              <p className="banner banner-error">
+                <WarningIcon />
+                {texts.noFolderPicker}
+              </p>
             )}
             <pre className="tree" aria-label="Exemple d’organisation">
               {'Guitare/\n  Eagles/\n    Hotel California/\n      Hotel California.gp\n      Hotel California - solo.pdf\n      Hotel California.mp4\n      youtube.txt'}

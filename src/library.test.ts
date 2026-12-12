@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import {
   describeSong,
+  monogram,
+  tintIndex,
   filterSongs,
   nextStatus,
   formatBytes,
@@ -290,4 +292,24 @@ test('importedSong ignore une tablature choisie absente du dossier', () => {
   const file = { name: 'b.pdf', size: 1, lastModified: 1, type: '' }
   expect(importedSong(group, { tab: 'b.pdf' }, [file], undefined).tab).toBe('b.pdf')
   expect(importedSong(group, { tab: 'disparu.pdf' }, [file], undefined).tab).toBeUndefined()
+})
+
+describe('monogram', () => {
+  test('initiales des mots en majuscule, deux au plus', () => {
+    expect(monogram('Sultans of Swing')).toBe('SS')
+    expect(monogram('Hotel California Live')).toBe('HC')
+    expect(monogram('22 Acacia Avenue')).toBe('2A')
+  })
+  test('sinon la première lettre', () => {
+    expect(monogram('wonderwall')).toBe('W')
+    expect(monogram('')).toBe('')
+  })
+})
+
+describe('tintIndex', () => {
+  test('stable et entre 0 et 3', () => {
+    expect(tintIndex('Eagles')).toBe(tintIndex('Eagles'))
+    expect(tintIndex('ab')).toBe((97 + 98) % 4)
+    expect(tintIndex('')).toBe(0)
+  })
 })
