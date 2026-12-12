@@ -1,13 +1,16 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadSongs } from './storage.ts'
+import { loadSongs, removeSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
 vi.mock('./storage.ts', () => ({
   loadSongs: vi.fn(async () => []),
   readSongFile: vi.fn(() => Promise.reject(new Error('absent'))),
+  removeSong: vi.fn(async () => {}),
+  copyFile: vi.fn(async () => {}),
+  saveSong: vi.fn(async () => {}),
 }))
 
 afterEach(() => {
@@ -66,4 +69,68 @@ test('arrivée directe sur un morceau : « Morceaux » remplace l’adresse sans
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /Hotel California/ }))
   back.mockRestore()
   localStorage.clear()
+})
+
+// jsdom n'a pas showModal : la boîte est simplement ouverte et fermée, comme dans le navigateur.
+const { showModal, close } = HTMLDialogElement.prototype
+function fakeDialog() {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function (value?: string) {
+    if (value !== undefined) this.returnValue = value
+    this.open = false
+    this.dispatchEvent(new Event('close'))
+  }
+}
+afterEach(() => Object.assign(HTMLDialogElement.prototype, { showModal, close }))
+
+const goneFile = () => {
+  const file = new File(['x'], 'Hotel California.pdf')
+  Object.defineProperty(file, 'webkitRelativePath', { value: 'Guitare/Eagles/Hotel California/Hotel California.pdf' })
+  return file
+}
+
+test('réimport : Échap après un premier retrait ne retire rien', async () => {
+  fakeDialog()
+  const a: Song = { ...song, id: 'Eagles/Desperado', name: 'Desperado' }
+  const b: Song = { ...song, id: 'Eagles/Take It Easy', name: 'Take It Easy' }
+  vi.mocked(loadSongs).mockResolvedValue([a, b, song])
+  vi.mocked(removeSong).mockClear()
+  render(<App />)
+  await screen.findByRole('button', { name: /Desperado/ })
+  const input = document.querySelector('input[type="file"]')!
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="remove-title"]')!
+  fireEvent.change(input, { target: { files: [goneFile()] } })
+  await waitFor(() => expect(dialog.open).toBe(true))
+  dialog.close('remove')
+  await waitFor(() => expect(removeSong).toHaveBeenCalledTimes(2))
+  await screen.findByText(/retirés/)
+  vi.mocked(removeSong).mockClear()
+  fireEvent.change(input, { target: { files: [goneFile()] } })
+  await waitFor(() => expect(dialog.open).toBe(true))
+  dialog.close() // Échap
+  await waitFor(() => expect(screen.queryByText('Import en cours…')).toBeNull())
+  fireEvent.change(input, { target: { files: [goneFile()] } })
+  await waitFor(() => expect(dialog.open).toBe(true))
+  dialog.close('keep')
+  await screen.findByText(/Aucun changement|mis à jour/)
+  expect(removeSong).not.toHaveBeenCalled()
+  vi.mocked(loadSongs).mockReset()
+})
+
+test('réimport : un morceau disparu est proposé au retrait, puis retiré', async () => {
+  fakeDialog()
+  const gone: Song = { ...song, id: 'Eagles/Desperado', name: 'Desperado' }
+  vi.mocked(loadSongs).mockResolvedValueOnce([gone, song])
+  render(<App />)
+  await screen.findByRole('button', { name: /Desperado/ })
+  const file = new File(['x'], 'Hotel California.pdf')
+  Object.defineProperty(file, 'webkitRelativePath', { value: 'Guitare/Eagles/Hotel California/Hotel California.pdf' })
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } })
+  expect(await screen.findByText('Eagles — Desperado')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '1 morceau n’est plus dans le dossier Guitare' })).toBeTruthy()
+  document.querySelector<HTMLDialogElement>('dialog.confirm[aria-labelledby="remove-title"]')!.close('remove')
+  await waitFor(() => expect(removeSong).toHaveBeenCalledWith(gone))
+  expect(await screen.findByText(/1 morceau mis à jour, 1 retiré\./)).toBeTruthy()
 })

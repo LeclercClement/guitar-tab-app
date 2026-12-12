@@ -35,7 +35,7 @@ Bibliothèque vide : la liste est remplacée par un bloc centré (titre, phrase,
 | Commande | Rôle | Place / taille | Clavier (Mac) |
 |---|---|---|---|
 | **Importer le dossier Guitare** | `<input type="file" webkitdirectory>` caché derrière un `<button>` ; ouvre le sélecteur de dossier (iCloud Drive) | Écran vide, centré, bouton plein couleur d'accent, hauteur 50 pt, largeur du texte + 32 px (pas pleine largeur) | ⌘O |
-| **Réimporter** | Même sélecteur ; ajoute les nouveaux morceaux, met à jour les modifiés, ne duplique rien, ne supprime rien | Barre du haut, à droite, bouton texte 44 pt | ⌘O |
+| **Réimporter** | Même sélecteur ; ajoute les nouveaux morceaux, met à jour les modifiés, ne duplique rien, retire après confirmation les morceaux disparus (voir `docs/ux/import-morceaux-supprimes.md`) | Barre du haut, à droite, bouton texte 44 pt | ⌘O |
 | **⋯** (menu) | Contient seulement « Tout effacer… » | Barre du haut, extrême droite, 44 × 44 pt, `aria-label="Plus d'options"` | — |
 | **Tout effacer…** | Ouvre un `<dialog>` de confirmation ; bouton destructif rouge + « Annuler » (par défaut) | Dans le menu | — |
 | **Ligne de morceau** | `<button>` dans un `<li>` ; marque le morceau choisi (coche d'accent à droite + fond teinté), retenu au prochain lancement, liste défilée jusqu'à lui. L'ouverture viendra à l'étape 3 | Toute la largeur, hauteur ≥ 60 pt | ↑ ↓ pour passer d'une ligne à l'autre (d'une section à l'autre aussi), Entrée ou Espace pour choisir |
@@ -74,4 +74,4 @@ Pas de suppression par morceau à cette étape : réimporter suffit pour mettre 
 - Retour visible à la sélection, texte de ligne court, restauration du dernier état au lancement — *hig-components-layout (lists and tables)*, *hig-patterns (launching)*.
 - Cibles ≥ 44 pt, focus visible, raccourcis ⌘O / Échap / flèches — *hig-inputs*. Transitions ≤ 200 ms, aucune sous `prefers-reduced-motion` — *hig-foundations (motion)*.
 
-**À valider par Clément** : (1) pas de suppression par morceau à cette étape, seulement « Tout effacer » ; (2) Annuler garde les morceaux déjà copiés ; (3) réimporter ne supprime jamais un morceau absent du dossier ; (4) vouvoiement dans l'interface.
+**À valider par Clément** : (1) pas de suppression par morceau à cette étape, seulement « Tout effacer » ; (2) Annuler garde les morceaux déjà copiés ; (3) réimporter ne retire un morceau absent du dossier qu'après confirmation (voir `docs/ux/import-morceaux-supprimes.md`) ; (4) vouvoiement dans l'interface.

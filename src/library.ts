@@ -144,13 +144,27 @@ export function formatBytes(bytes: number): string {
   return `${new Intl.NumberFormat('fr', { maximumFractionDigits: i < 2 ? 0 : 1 }).format(bytes)} ${sizeUnits[i]}`
 }
 
-export function importSummary(added: number, updated: number, cancelled: boolean): string {
-  if (cancelled) return `Import annulé. ${plural(added + updated, 'morceau importé', 'morceaux importés')}.`
-  if (!added && !updated) return 'Aucun changement.'
-  if (!added) return `${plural(updated, 'morceau mis à jour', 'morceaux mis à jour')}.`
-  const text = plural(added, 'morceau ajouté', 'morceaux ajoutés')
-  return updated ? `${text}, ${updated} mis à jour.` : `${text}.`
+export function importSummary(added: number, updated: number, removed: number, cancelled: boolean): string {
+  const gone = removed ? plural(removed, 'retiré', 'retirés') : ''
+  if (cancelled) return `Import annulé. ${[plural(added + updated, 'morceau importé', 'morceaux importés'), gone].filter(Boolean).join(', ')}.`
+  const parts = [
+    added && plural(added, 'morceau ajouté', 'morceaux ajoutés'),
+    updated && (added ? `${updated} mis à jour` : plural(updated, 'morceau mis à jour', 'morceaux mis à jour')),
+    removed && (added || updated ? gone : plural(removed, 'morceau retiré', 'morceaux retirés')),
+  ].filter(Boolean)
+  return parts.length ? `${parts.join(', ')}.` : 'Aucun changement.'
 }
+
+// Morceaux de la bibliothèque dont le dossier a disparu. Garde « mauvais dossier » : si aucun morceau
+// n'est en commun avec le dossier choisi, on ne propose rien (wrongFolder).
+export function missingSongs(songs: Song[], groups: SongGroup[]) {
+  const ids = new Set(groups.map((g) => g.id))
+  const missing = songs.filter((s) => !ids.has(s.id))
+  const wrongFolder = missing.length > 0 && missing.length === songs.length
+  return { missing: wrongFolder ? [] : missing, wrongFolder }
+}
+
+export const songLabel = (song: Pick<Song, 'artist' | 'name'>) => `${song.artist || 'Sans artiste'} — ${song.name}`
 
 // Écran du morceau
 

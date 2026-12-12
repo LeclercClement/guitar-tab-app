@@ -7,15 +7,17 @@ import {
   groupFiles,
   importSummary,
   importedSong,
+  missingSongs,
   parseYoutubeUrl,
   planImport,
   plural,
   songHash,
   songIdFromHash,
+  songLabel,
   toStoredFile,
   type Song,
 } from './library.ts'
-import { clearAll, copyFile, loadSongs, removeFiles, saveSong } from './storage.ts'
+import { clearAll, copyFile, loadSongs, removeFiles, removeSong, saveSong } from './storage.ts'
 import SongView from './SongView.tsx'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
@@ -28,6 +30,7 @@ const texts = {
   unknownSong: 'Ce morceau n’est plus dans la bibliothèque.',
   noFolderPicker: 'Ce navigateur ne permet pas de choisir un dossier. Mettez à jour l’iPad vers iPadOS 18.4 ou plus récent.',
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
+  wrongFolder: 'Aucun morceau retiré : ce dossier n’a aucun morceau en commun avec l’appli. Vérifiez que vous avez choisi le dossier Guitare.',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
 }
 
@@ -60,6 +63,26 @@ function App() {
   const menuRef = useRef<HTMLDivElement>(null)
   const selectedRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef(false)
+  // Morceaux disparus proposés au retrait ; la réponse du <dialog> résout la promesse d'askRemove.
+  const [missing, setMissing] = useState<Song[] | null>(null)
+  const removeDialogRef = useRef<HTMLDialogElement>(null)
+  const answerRef = useRef<(remove: boolean) => void>(undefined)
+
+  useEffect(() => {
+    if (!missing) return
+    removeDialogRef.current!.returnValue = '' // sinon Échap reprend la réponse d'une ouverture précédente
+    removeDialogRef.current?.showModal()
+  }, [missing])
+
+  function askRemove(list: Song[]) {
+    setMissing(list)
+    return new Promise<boolean>((resolve) => (answerRef.current = resolve))
+  }
+
+  // Échap donne returnValue '' : traité comme Garder. missing reste posé jusqu'à la fin des retraits (bloque ⌘O).
+  function onRemoveDialogClose() {
+    answerRef.current?.(removeDialogRef.current?.returnValue === 'remove')
+  }
 
   const refreshUsage = () => navigator.storage?.estimate?.().then((e) => setUsage(e.usage), () => {})
 
@@ -110,7 +133,7 @@ function App() {
     if (openId === null) selectedRef.current?.focus()
   }, [openId])
 
-  const importing = progress !== null
+  const importing = progress !== null || missing !== null
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
@@ -143,6 +166,23 @@ function App() {
     const known = new Map(songs?.map((s) => [s.id, s]))
     const failed: string[] = []
 
+    // Avant toute copie : retrait, après confirmation, des morceaux dont le dossier a disparu.
+    const { missing: gone, wrongFolder } = missingSongs(songs ?? [], groups)
+    const notRemoved: string[] = []
+    let removed = 0
+    if (gone.length && (await askRemove(gone))) {
+      for (const song of gone) {
+        try {
+          await removeSong(song)
+          removed++
+        } catch {
+          notRemoved.push(song.id)
+        }
+      }
+      await reloadSongs().catch(() => {}) // un morceau retiré n'est plus ouvrable pendant la copie
+    }
+    if (gone.length) setMissing(null)
+
     // Ce qui a changé depuis le dernier import, et les fichiers à recopier.
     const plans = []
     for (const group of groups) {
@@ -169,6 +209,7 @@ function App() {
     cancelRef.current = false
     setProgress({ doneFiles, totalFiles, doneBytes, totalBytes, current: '' })
 
+    const notRemovedText = notRemoved.length ? ` Impossible de retirer : ${notRemoved.join(', ')}.` : ''
     let noSpace = false
     try {
       // Un morceau n'est enregistré qu'une fois tous ses fichiers copiés : Annuler garde les morceaux complets.
@@ -207,14 +248,16 @@ function App() {
         if (noSpace) break
       }
       if (noSpace) {
-        setNotice({ text: texts.noSpace, alert: true })
+        setNotice({ text: texts.noSpace + notRemovedText, alert: true })
       } else {
-        let text = importSummary(added, updated, cancelRef.current)
+        let text = importSummary(added, updated, removed, cancelRef.current)
+        if (wrongFolder) text += ` ${texts.wrongFolder}`
+        text += notRemovedText
         if (failed.length) text += ` Fichiers illisibles, non importés : ${failed.join(', ')}.`
-        setNotice({ text })
+        setNotice({ text, alert: notRemoved.length > 0 || wrongFolder })
       }
     } catch (error) {
-      setNotice({ text: `L’import a échoué : ${(error as Error).message}`, alert: true })
+      setNotice({ text: `L’import a échoué : ${(error as Error).message}${notRemovedText}`, alert: true })
     } finally {
       setProgress(null)
       await reloadSongs().catch(() => {})
@@ -423,6 +466,34 @@ function App() {
             Tout effacer
           </button>
         </div>
+      </dialog>
+
+      <dialog ref={removeDialogRef} aria-labelledby="remove-title" className="confirm" onClose={onRemoveDialogClose}>
+        {missing && (
+          <form method="dialog">
+            <h2 id="remove-title">
+              {missing.length > 1
+                ? `${missing.length} morceaux ne sont plus dans le dossier Guitare`
+                : '1 morceau n’est plus dans le dossier Guitare'}
+            </h2>
+            <p className="secondary">
+              {missing.length > 1 ? 'Leurs' : 'Ses'} repères seront perdus. Les fichiers restent dans iCloud Drive.
+            </p>
+            <ul className="confirm-list">
+              {missing.map((song) => (
+                <li key={song.id}>{songLabel(song)}</li>
+              ))}
+            </ul>
+            <div className="confirm-actions">
+              <button className="text-button" value="keep" autoFocus>
+                Garder
+              </button>
+              <button className="filled-button destructive" value="remove">
+                Retirer de l’appli
+              </button>
+            </div>
+          </form>
+        )}
       </dialog>
     </div>
   )

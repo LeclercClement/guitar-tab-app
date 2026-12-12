@@ -5,6 +5,7 @@ import {
   groupFiles,
   importSummary,
   importedSong,
+  missingSongs,
   keySplit,
   needsCopy,
   parseYoutubeUrl,
@@ -170,11 +171,22 @@ test('formatBytes', () => {
 })
 
 test('importSummary', () => {
-  expect(importSummary(3, 2, false)).toBe('3 morceaux ajoutés, 2 mis à jour.')
-  expect(importSummary(1, 0, false)).toBe('1 morceau ajouté.')
-  expect(importSummary(0, 2, false)).toBe('2 morceaux mis à jour.')
-  expect(importSummary(0, 0, false)).toBe('Aucun changement.')
-  expect(importSummary(4, 1, true)).toBe('Import annulé. 5 morceaux importés.')
+  expect(importSummary(3, 2, 0, false)).toBe('3 morceaux ajoutés, 2 mis à jour.')
+  expect(importSummary(3, 2, 1, false)).toBe('3 morceaux ajoutés, 2 mis à jour, 1 retiré.')
+  expect(importSummary(1, 0, 0, false)).toBe('1 morceau ajouté.')
+  expect(importSummary(0, 2, 0, false)).toBe('2 morceaux mis à jour.')
+  expect(importSummary(0, 0, 2, false)).toBe('2 morceaux retirés.')
+  expect(importSummary(0, 0, 0, false)).toBe('Aucun changement.')
+  expect(importSummary(4, 1, 0, true)).toBe('Import annulé. 5 morceaux importés.')
+  expect(importSummary(4, 1, 2, true)).toBe('Import annulé. 5 morceaux importés, 2 retirés.')
+})
+
+test('missingSongs : morceaux disparus, et garde « mauvais dossier »', () => {
+  const song = (id: string) => ({ id, artist: '', name: id, files: [], importedAt: 0 })
+  const group = (id: string) => ({ id, artist: '', name: id, tabs: [] })
+  expect(missingSongs([song('A'), song('B')], [group('A'), group('C')])).toEqual({ missing: [song('B')], wrongFolder: false })
+  expect(missingSongs([song('A'), song('B')], [group('C')])).toEqual({ missing: [], wrongFolder: true })
+  expect(missingSongs([], [group('C')])).toEqual({ missing: [], wrongFolder: false })
 })
 
 describe('tabLabels', () => {

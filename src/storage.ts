@@ -55,6 +55,19 @@ export async function removeFiles(song: SongPath, names: string[]) {
   for (const name of names) await folder.removeEntry(name).catch(() => {})
 }
 
+// Retire un morceau : son dossier OPFS (et celui de l'artiste s'il devient vide), puis son entrée IndexedDB.
+export async function removeSong(song: Song) {
+  const [artist, name] = songDirs(song)
+  const root = await navigator.storage.getDirectory()
+  const ignoreNotFound = (e: DOMException) => {
+    if (e.name !== 'NotFoundError') throw e
+  }
+  const folder = await root.getDirectoryHandle(artist).catch(ignoreNotFound)
+  await folder?.removeEntry(name, { recursive: true }).catch(ignoreNotFound)
+  await root.removeEntry(artist).catch(() => {}) // échoue tant que le dossier n'est pas vide
+  await songsStore('readwrite', (store) => store.delete(song.id))
+}
+
 export async function clearAll() {
   const root = await navigator.storage.getDirectory()
   const names = []
