@@ -1,0 +1,400 @@
+// Lecteur vidéo de travail : barre de transport maison sous l'image (vitesse, boucle A-B, image par image, raccourcis).
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { formatTime, frameTarget, placeLoopPoint, positionText, speeds, speedText, spokenTime, stepSpeed, type Loop } from './player.ts'
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
+// Flèche circulaire avec « 5 » : vers la gauche pour reculer, retournée pour avancer.
+const Jump5 = ({ forward }: { forward?: boolean }) => (
+  <Icon>
+    <g transform={forward ? 'matrix(-1 0 0 1 24 0)' : undefined}>
+      <path d="M12 4a8 8 0 1 1-8 8" />
+      <path d="m14.5 1.5-2.5 2.5 2.5 2.5" />
+    </g>
+    <text x="12" y="16" fontSize="9" fontWeight="600" textAnchor="middle" fill="currentColor" stroke="none">
+      5
+    </text>
+  </Icon>
+)
+
+const tip = (label: string, key: string) => ({ 'aria-label': label, title: `${label} (${key})` })
+
+export default function VideoPlayer({ src, onError }: { src?: string; onError: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const popoverId = useId()
+  const [duration, setDuration] = useState(NaN)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(100)
+  const [loop, setLoop] = useState<Loop>({})
+  const [looping, setLooping] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [message, setMessage] = useState('')
+  const frame = useRef(1 / 30) // durée d'une image, mesurée dès que possible
+  const ready = Number.isFinite(duration)
+  const canFullscreen = document.fullscreenEnabled
+  const hasLoop = loop.a !== undefined
+  const video = () => videoRef.current!
+
+  // Lus par la surveillance de B et par le clavier, sans réinstaller leurs écouteurs.
+  const loopRef = useRef({ loop, looping })
+  const keyRef = useRef(onKey)
+  useEffect(() => {
+    loopRef.current = { loop, looping }
+    keyRef.current = onKey
+  })
+
+  function checkLoop(t: number) {
+    const { loop, looping } = loopRef.current
+    if (looping && loop.b !== undefined && t >= loop.b) video().currentTime = loop.a!
+  }
+
+  // Surveillance de B à chaque image (timeupdate ne passe que 4 fois par seconde) et durée d'une image.
+  useEffect(() => {
+    const v = videoRef.current!
+    if (!('requestVideoFrameCallback' in v)) return
+    let last: VideoFrameCallbackMetadata | undefined
+    let id = 0
+    const onFrame: VideoFrameRequestCallback = (_, meta) => {
+      if (last && meta.presentedFrames === last.presentedFrames + 1) {
+        const d = meta.mediaTime - last.mediaTime
+        if (d > 0 && d < 0.1) frame.current = d
+      }
+      last = meta
+      checkLoop(meta.mediaTime)
+      id = v.requestVideoFrameCallback(onFrame)
+    }
+    id = v.requestVideoFrameCallback(onFrame)
+    return () => v.cancelVideoFrameCallback(id)
+  }, [])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!rootRef.current && document.fullscreenElement === rootRef.current)
+    const onKeyDown = (event: KeyboardEvent) => keyRef.current(event)
+    document.addEventListener('fullscreenchange', onChange)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  function seek(t: number) {
+    const clamped = Math.min(Math.max(t, 0), duration)
+    video().currentTime = clamped
+    setTime(clamped)
+  }
+  const togglePlay = () => (video().paused ? video().play().catch(() => {}) : video().pause())
+  const restart = () => seek(looping && hasLoop ? loop.a! : 0)
+  function stepFrame(direction: number) {
+    video().pause()
+    seek(frameTarget(video().currentTime, frame.current, direction))
+  }
+  function changeSpeed(percent: number, announce = false) {
+    setSpeed(percent)
+    video().playbackRate = percent / 100
+    if (announce) setMessage(`Vitesse ${speedText(percent)}.`)
+  }
+  function place(which: 'a' | 'b') {
+    const next = placeLoopPoint(loop, which, video().currentTime, duration)
+    setLoop(next)
+    if (which === 'b') setLooping(true)
+    setMessage(
+      which === 'a'
+        ? `Début de boucle à ${spokenTime(next.a!)}.`
+        : `Fin de boucle à ${spokenTime(next.b!)}. Boucle activée.`,
+    )
+  }
+  function toggleLoop() {
+    setLooping(!looping)
+    setMessage(looping ? 'Boucle désactivée.' : 'Boucle activée.')
+  }
+  function clearLoop() {
+    setLoop({})
+    setLooping(false)
+    setMessage('Boucle effacée.')
+    popoverRef.current?.hidePopover?.()
+  }
+  const toggleFullscreen = () =>
+    (document.fullscreenElement ? document.exitFullscreen() : rootRef.current!.requestFullscreen()).catch(() => {})
+
+  function onKey(event: KeyboardEvent) {
+    const t = event.target
+    if (event.metaKey || event.ctrlKey || event.defaultPrevented || !ready) return
+    if (
+      t instanceof HTMLSelectElement ||
+      t instanceof HTMLTextAreaElement ||
+      (t instanceof HTMLInputElement && t.type !== 'range') ||
+      (t instanceof HTMLElement && t.isContentEditable)
+    ) {
+      return
+    }
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+    const now = video().currentTime
+    if (event.repeat && [' ', 'l', 'f', 'Backspace'].includes(key)) return
+    if (t instanceof HTMLInputElement && (key === 'ArrowUp' || key === 'ArrowDown')) return
+    switch (key) {
+      case 'Escape':
+        if (popoverRef.current?.matches(':popover-open')) popoverRef.current.hidePopover()
+        else if (fullscreen) document.exitFullscreen().catch(() => {})
+        else return // retour à la liste (SongView)
+        break
+      case ' ': // même si un bouton de la barre a le focus : il s'active avec Entrée
+        togglePlay()
+        break
+      case '0':
+      case 'à':
+      case 'Home':
+        restart()
+        break
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const direction = key === 'ArrowLeft' ? -1 : 1
+        if (event.altKey) stepFrame(direction)
+        else seek(now + direction * (event.shiftKey ? 1 : 5))
+        break
+      }
+      case ',':
+        stepFrame(-1)
+        break
+      case '.':
+        stepFrame(1)
+        break
+      case '-':
+      case 'ArrowDown':
+        changeSpeed(stepSpeed(speed, -1), true)
+        break
+      case '+':
+      case '=':
+      case 'ArrowUp':
+        changeSpeed(stepSpeed(speed, 1), true)
+        break
+      case 'a':
+      case 'b':
+        place(key)
+        break
+      case 'l':
+        if (hasLoop) toggleLoop()
+        break
+      case 'Backspace':
+        if (hasLoop) clearLoop()
+        break
+      case 'f':
+        if (canFullscreen) toggleFullscreen()
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+  }
+
+  const at = (t: number | undefined) => (t === undefined || !ready ? 0 : t / duration)
+  const restartLabel = looping && hasLoop ? 'Revenir au début de la boucle' : 'Revenir au début'
+  const playLabel = playing ? 'Pause' : 'Lecture'
+
+  return (
+    <div className="player" ref={rootRef}>
+      <div className="player-video">
+        <video
+          ref={videoRef}
+          src={src}
+          playsInline
+          preload="metadata"
+          onClick={ready ? togglePlay : undefined}
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget
+            v.preservesPitch = true
+            setDuration(v.duration)
+          }}
+          onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+          onTimeUpdate={(e) => {
+            setTime(e.currentTarget.currentTime)
+            checkLoop(e.currentTarget.currentTime)
+          }}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            if (!looping || !hasLoop) return
+            video().currentTime = loop.a!
+            video().play().catch(() => {})
+          }}
+          onError={onError}
+        />
+        {!ready && <p className="pane-message loading">Chargement…</p>}
+      </div>
+
+      <div className="transport">
+        <div className="position">
+          <span className="time">{ready ? formatTime(time) : formatTime(NaN)}</span>
+          <div
+            className={`track${hasLoop ? ' has-loop' : ''}${looping ? ' looping' : ''}`}
+            style={{ '--p': at(time), '--a': at(loop.a), '--b': at(loop.b ?? duration) } as CSSProperties}
+          >
+            <input
+              type="range"
+              aria-label="Position"
+              aria-valuetext={ready ? positionText(time, duration) : undefined}
+              min={0}
+              max={ready ? duration : 0}
+              step="any"
+              value={ready ? time : 0}
+              disabled={!ready}
+              onChange={(e) => seek(Number(e.target.value))}
+            />
+            {loop.a !== undefined && (
+              <span className="marker" style={{ '--at': at(loop.a) } as CSSProperties} aria-hidden="true">
+                A
+              </span>
+            )}
+            {loop.b !== undefined && (
+              <span className="marker" style={{ '--at': at(loop.b) } as CSSProperties} aria-hidden="true">
+                B
+              </span>
+            )}
+          </div>
+          <span className="time">{formatTime(duration)}</span>
+        </div>
+
+        <div className="controls">
+          <div className="group speed-group">
+            <button className="speed-step" {...tip('Ralentir', '−')} disabled={!ready || speed <= speeds[0]} onClick={() => changeSpeed(stepSpeed(speed, -1))}>
+              <Icon>
+                <path d="M5 12h14" />
+              </Icon>
+            </button>
+            <select aria-label="Vitesse" value={speed} disabled={!ready} onChange={(e) => changeSpeed(Number(e.target.value))}>
+              {speeds.map((s) => (
+                <option key={s} value={s}>
+                  {speedText(s)}
+                </option>
+              ))}
+            </select>
+            <button className="speed-step" {...tip('Accélérer', '+')} disabled={!ready || speed >= 100} onClick={() => changeSpeed(stepSpeed(speed, 1))}>
+              <Icon>
+                <path d="M5 12h14M12 5v14" />
+              </Icon>
+            </button>
+          </div>
+
+          <div className="group transport-group">
+            <button {...tip(restartLabel, '0')} disabled={!ready} onClick={restart}>
+              <Icon>
+                <path d="M5 5v14M19 12H9m4-5-5 5 5 5" />
+              </Icon>
+            </button>
+            <button {...tip('Reculer de 5 secondes', '←')} disabled={!ready} onClick={() => seek(video().currentTime - 5)}>
+              <Jump5 />
+            </button>
+            <button className="play-button" {...tip(playLabel, 'Espace')} disabled={!ready} onClick={togglePlay}>
+              <Icon>
+                {playing ? (
+                  <path d="M8 5v14M16 5v14" strokeWidth="3.5" />
+                ) : (
+                  <path d="M8 4.5v15l12-7.5z" fill="currentColor" />
+                )}
+              </Icon>
+            </button>
+            <button {...tip('Avancer de 5 secondes', '→')} disabled={!ready} onClick={() => seek(video().currentTime + 5)}>
+              <Jump5 forward />
+            </button>
+            <button className="frame-button" {...tip('Image précédente', ',')} disabled={!ready} onClick={() => stepFrame(-1)}>
+              <Icon>
+                <path d="M18 6v12l-9-6zM6 6v12" />
+              </Icon>
+            </button>
+            <button className="frame-button" {...tip('Image suivante', '.')} disabled={!ready} onClick={() => stepFrame(1)}>
+              <Icon>
+                <path d="M6 6v12l9-6zM18 6v12" />
+              </Icon>
+            </button>
+          </div>
+
+          <div className="group loop-group">
+            <button
+              className={`loop-point${loop.a !== undefined ? ' set' : ''}`}
+              aria-label="Poser le début de boucle (A)"
+              title="Poser le début de boucle (A)"
+              disabled={!ready}
+              onClick={() => place('a')}
+            >
+              A
+            </button>
+            <button
+              className={`loop-point${loop.b !== undefined ? ' set' : ''}`}
+              aria-label="Poser la fin de boucle (B)"
+              title="Poser la fin de boucle (B)"
+              disabled={!ready}
+              onClick={() => place('b')}
+            >
+              B
+            </button>
+            <button className="loop-toggle" {...tip('Boucle', 'L')} aria-pressed={looping} disabled={!ready || !hasLoop} onClick={toggleLoop}>
+              <Icon>
+                <path d="m17 2 3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" />
+              </Icon>
+            </button>
+            <button className="adjust-button" aria-label="Ajuster la boucle" title="Ajuster la boucle" popoverTarget={popoverId} disabled={!ready || !hasLoop}>
+              <Icon>
+                <path d="M12 4v8M8 8h8M8 18h8" />
+              </Icon>
+            </button>
+            {canFullscreen && (
+              <button
+                className="fullscreen-button"
+                {...tip(fullscreen ? 'Quitter le plein écran' : 'Plein écran', 'F')}
+                disabled={!ready}
+                onClick={toggleFullscreen}
+              >
+                <Icon>
+                  <path d={fullscreen ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'} />
+                </Icon>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div id={popoverId} popover="auto" ref={popoverRef} className="loop-popover">
+        {(['a', 'b'] as const).map((which) => (
+          <div key={which} className="adjust-row" role="group" aria-label={which === 'a' ? 'Début de boucle' : 'Fin de boucle'}>
+            <span className="adjust-letter" aria-hidden="true">
+              {which.toUpperCase()}
+            </span>
+            <span className="time">{formatTime(loop[which] ?? NaN, true)}</span>
+            {([-0.1, 0.1] as const).map((delta) => (
+              <button
+                key={delta}
+                aria-label={delta < 0 ? 'Reculer de 0,1 seconde' : 'Avancer de 0,1 seconde'}
+                disabled={loop[which] === undefined}
+                onClick={() => {
+                  const next = placeLoopPoint(loop, which, loop[which]! + delta, duration)
+                  setLoop(next)
+                  setMessage(`${which === 'a' ? 'Début' : 'Fin'} de boucle à ${formatTime(next[which]!, true)}.`)
+                }}
+              >
+                <Icon>
+                  <path d={delta < 0 ? 'M5 12h14' : 'M5 12h14M12 5v14'} />
+                </Icon>
+              </button>
+            ))}
+          </div>
+        ))}
+        <button className="clear-loop" title="Effacer la boucle (⌫)" onClick={clearLoop}>
+          Effacer la boucle
+        </button>
+      </div>
+
+      <p className="visually-hidden" aria-live="polite">
+        {message}
+      </p>
+    </div>
+  )
+}

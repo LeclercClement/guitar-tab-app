@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, type Song, type StoredFile } from './library.ts'
 import { readSongFile } from './storage.ts'
+import VideoPlayer from './VideoPlayer.tsx'
 
 const defaultSplit = { side: 50, stacked: 40 }
 type Layout = keyof typeof defaultSplit
@@ -49,29 +50,15 @@ function Placeholder({ icon, title, children }: { icon: ReactNode; title: string
 
 function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
   const { url, missing } = useFileUrl(song, file)
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  if (missing || status === 'error') {
+  const [error, setError] = useState(false)
+  if (missing || error) {
     return (
       <p className="pane-message" role="alert">
         {missing ? missingText : 'Cette vidéo ne peut pas être lue sur cet appareil.'}
       </p>
     )
   }
-  return (
-    <>
-      {url && (
-        <video
-          src={url}
-          controls
-          playsInline
-          preload="metadata"
-          onLoadedMetadata={() => setStatus('ready')}
-          onError={() => setStatus('error')}
-        />
-      )}
-      {status === 'loading' && <p className="pane-message loading">Chargement…</p>}
-    </>
-  )
+  return <VideoPlayer src={url} onError={() => setError(true)} />
 }
 
 function TabPane({ song, file }: { song: Song; file: StoredFile }) {
@@ -120,12 +107,10 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   }, [song])
 
   useEffect(() => {
+    // Échap déjà traité par le lecteur vidéo (bulle, plein écran) : pas de retour.
     function onKeyDown(event: KeyboardEvent) {
-      const fullscreen =
-        document.fullscreenElement ??
-        (document as { webkitFullscreenElement?: Element }).webkitFullscreenElement ??
-        // Plein écran natif de la vidéo sur Safari (bouton du lecteur) : invisible pour document.fullscreenElement.
-        (document.querySelector('video') as { webkitDisplayingFullscreen?: boolean } | null)?.webkitDisplayingFullscreen
+      if (event.defaultPrevented) return
+      const fullscreen = document.fullscreenElement
       if ((event.metaKey && event.key === '[') || (event.key === 'Escape' && !fullscreen)) {
         event.preventDefault()
         onBack()

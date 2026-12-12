@@ -488,6 +488,7 @@ p.banner {
 }
 
 .video-pane {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: #000;
   color: #fff;
 }
@@ -591,6 +592,259 @@ p.banner {
 
 .separator:focus-visible {
   outline-offset: 0;
+}
+
+/* Lecteur vidéo : l'image en haut, la barre de transport dessous, toujours sombre (fiche étape 4) */
+.player {
+  container-type: inline-size;
+  color-scheme: dark;
+  --accent: #4da3ff;
+  --loop: #ffd60a;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  color: #fff;
+}
+
+.player-video {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* la vidéo prend la place restante, pas sa taille naturelle */
+  place-items: center;
+}
+
+.player-video > * {
+  grid-area: 1 / 1;
+}
+
+.transport {
+  anchor-name: --transport;
+  flex: none;
+  padding: 4px 8px;
+  background: #1c1c1e;
+}
+
+.player:fullscreen .transport {
+  padding: 4px calc(8px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+}
+
+.player button {
+  border-radius: 22px;
+}
+
+@media (hover: hover) {
+  .player button:not(:disabled, .play-button):hover {
+    background: rgb(255 255 255 / 0.12);
+  }
+}
+
+.time {
+  min-width: 4ch;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.position {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.position .time:last-child {
+  text-align: right;
+}
+
+/* Barre de position : piste de 4 px, pouce de 20 px, zone de saisie de 44 px ; zone A-B en jaune */
+.track {
+  --zone: transparent;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.track.has-loop {
+  --zone: #98989d; /* boucle désactivée : A et B restent affichés en gris */
+}
+
+.track.looping {
+  --zone: var(--loop);
+}
+
+.track input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* shortcut: seulement les pseudo-éléments WebKit (Safari, Chrome), ajouter ::-moz-range-* si Firefox compte un jour */
+.track input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      to right,
+      transparent calc(10px + (100% - 20px) * var(--a)),
+      var(--zone) 0 calc(10px + (100% - 20px) * var(--b)),
+      transparent 0
+    ),
+    linear-gradient(to right, var(--accent) calc(10px + (100% - 20px) * var(--p)), rgb(255 255 255 / 0.3) 0);
+}
+
+.track input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+.marker {
+  position: absolute;
+  top: 1px;
+  left: calc(10px + (100% - 20px) * var(--at));
+  translate: -50%;
+  color: var(--zone);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Une rangée (vitesse | transport | boucle), deux sous 720 px, moins de boutons sous 440 px */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.speed-group,
+.loop-group {
+  flex: 1 1 0;
+}
+
+.transport-group {
+  justify-content: center;
+}
+
+.loop-group {
+  justify-content: flex-end;
+}
+
+@container (width < 760px) {
+  .transport-group {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .speed-group,
+  .loop-group {
+    flex-basis: auto;
+  }
+}
+
+@container (width < 440px) {
+  .frame-button,
+  .fullscreen-button,
+  .speed-step {
+    display: none;
+  }
+}
+
+.player .play-button {
+  width: 64px;
+  height: 64px;
+  margin-inline: 8px;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+}
+
+.player select {
+  width: 80px;
+  min-height: 44px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-point {
+  font-weight: 700;
+}
+
+.player .loop-point.set,
+.player .loop-toggle[aria-pressed='true'] {
+  background: rgb(255 214 10 / 0.25);
+  color: var(--loop);
+}
+
+/* Bulle « ± » : au-dessus de la barre, à droite, quand l'ancrage CSS existe ; au centre sinon */
+.loop-popover {
+  margin: auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: #2c2c2e;
+  color: #fff;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+}
+
+@supports (position-area: top) {
+  .loop-popover {
+    position-anchor: --transport;
+    position-area: top span-left;
+    inset: auto;
+    margin: 0 8px 8px;
+  }
+}
+
+.adjust-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.adjust-letter {
+  width: 1.5em;
+  color: var(--loop);
+  font-weight: 700;
+}
+
+.adjust-row .time {
+  min-width: 6ch;
+}
+
+.player .clear-loop {
+  width: 100%;
+  margin-top: 4px;
+  border-radius: 10px;
+  color: #ff453a;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
