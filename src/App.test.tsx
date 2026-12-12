@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadSongs, removeSong, saveSong, updateSong } from './storage.ts'
+import { loadReplayPlan, loadSongs, removeSong, saveSong, setPlayed, updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
@@ -12,6 +12,9 @@ vi.mock('./storage.ts', () => ({
   copyFile: vi.fn(async () => {}),
   saveSong: vi.fn(async () => {}),
   updateSong: vi.fn(async () => {}),
+  setPlayed: vi.fn(async () => 1),
+  loadReplayPlan: vi.fn(() => null),
+  saveReplayPlan: () => {},
   unsavedIds: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]'),
   unsavedCount: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]').length,
   clearUnsaved: () => localStorage.removeItem('unsavedSongs'),
@@ -159,7 +162,7 @@ test('recherche et filtre d’état, puis « Tout afficher »', async () => {
   expect(screen.getByRole('heading', { name: 'Aucun morceau ne correspond' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Tout afficher' }))
   expect(screen.getByRole('button', { name: /Hotel California/ })).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Halo/ })).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: /Halo/ }).length).toBeGreaterThan(0)
 })
 
 test('import : les réglages sauvegardés sont restaurés pour un morceau ajouté', async () => {
@@ -262,4 +265,43 @@ test('aperçu : il se ferme quand on ouvre le morceau, et le clic d’un appui l
   back.mockRestore()
   vi.mocked(loadSongs).mockResolvedValue([])
   vi.useRealTimers()
+})
+
+test('À rejouer : ouvrir un morceau ne change pas playedAt, la case le coche, Autre morceau le remplace', async () => {
+  vi.mocked(updateSong).mockClear()
+  const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
+  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 1), done('Deux'), done('Trois', 2), done('Quatre', 3)])
+  render(<App />)
+  const card = await screen.findByRole('region', { name: 'À rejouer' })
+  expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Deux', 'Un', 'Trois'])
+  fireEvent.click(screen.getAllByRole('button', { name: /^Un/ })[0])
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Un · A')
+  fireEvent.click(screen.getByRole('button', { name: 'Morceaux' }))
+  await screen.findByRole('region', { name: 'À rejouer' })
+  for (const [, patch] of vi.mocked(updateSong).mock.calls) expect(patch(song)).not.toHaveProperty('playedAt')
+  expect(setPlayed).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Autre morceau à la place de Deux' }))
+  expect(screen.getByText('Quatre remplace Deux.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Joué : Quatre' }))
+  expect(setPlayed).toHaveBeenCalledWith(expect.objectContaining({ name: 'Quatre' }), true)
+  expect(screen.getByRole('button', { name: 'Autre morceau à la place de Quatre' })).toHaveProperty('disabled', true)
+})
+
+test('À rejouer : au lancement, une ligne cochée du plan enregistré reste affichée', async () => {
+  const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
+  vi.mocked(loadReplayPlan).mockReturnValueOnce({ ids: ['A/Un', 'A/Deux', 'A/Trois'], drawnAt: 100, skipped: [] })
+  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 200), done('Deux'), done('Trois', 1), done('Quatre', 2)])
+  render(<App />)
+  const card = await screen.findByRole('region', { name: 'À rejouer' })
+  expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Un', 'Deux', 'Trois'])
+  expect(screen.getByRole('checkbox', { name: 'Joué : Un' })).toHaveProperty('checked', true)
+})
+
+test('À rejouer : au lancement, une liste entièrement cochée est retirée', async () => {
+  const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
+  vi.mocked(loadReplayPlan).mockReturnValueOnce({ ids: ['A/Un', 'A/Deux', 'A/Trois'], drawnAt: 100, skipped: [] })
+  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 200), done('Deux', 300), done('Trois', 400), done('Quatre', 2)])
+  render(<App />)
+  const card = await screen.findByRole('region', { name: 'À rejouer' })
+  await waitFor(() => expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Quatre', 'Un', 'Deux']))
 })

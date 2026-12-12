@@ -1,8 +1,8 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
-import { clampSplit, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
+import { clampSplit, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
 import type { Marker } from './player.ts'
-import { readSongFile, updateSong } from './storage.ts'
+import { readSongFile, setPlayed, updateSong } from './storage.ts'
 import Metronome from './Metronome.tsx'
 import { storedMetronome, type MetronomeSettings } from './metronome.ts'
 import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
@@ -214,6 +214,25 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     setMetronomeState(value)
     updateSong(song, () => ({ metronome: value })).catch(() => {})
   }
+  // Case « Joué » (morceaux terminés seulement) : cochée si la dernière lecture date d'aujourd'hui.
+  const [playedAt, setPlayedAt] = useState(song.playedAt)
+  const [now] = useState(Date.now)
+  const playedToday = playedAt !== undefined && playedLabel(playedAt, now) === 'Joué aujourd’hui'
+  const [announce, setAnnounce] = useState('')
+  const togglePlayed = useCallback(
+    async (played: boolean) => {
+      const previous = song.playedAt
+      setPlayedAt(played ? Date.now() : undefined)
+      setAnnounce(`${song.name} : ${played ? 'joué aujourd’hui' : 'date précédente remise'}.`)
+      try {
+        setPlayedAt(await setPlayed(song, played))
+      } catch {
+        setPlayedAt(previous)
+        setAnnounce('La date de lecture n’a pas pu être enregistrée.')
+      }
+    },
+    [song],
+  )
   const hasVideo = !!video || !!song.youtubeUrl
   const youtube = useMemo(() => (song.youtubeUrl ? parseYouTube(song.youtubeUrl) : undefined), [song.youtubeUrl])
   const [youtubeFailure, setYoutubeFailure] = useState(() => (navigator.onLine === false ? 'offline' : undefined))
@@ -250,6 +269,13 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || popoverOpen()) return
       const fullscreen = document.fullscreenElement
+      const target = event.target as HTMLElement
+      const typing = target.matches?.('input:not([type=checkbox], [type=radio], [type=range]), textarea, select, [contenteditable]')
+      if (song.status === 'done' && event.key.toLowerCase() === 'j' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
+        event.preventDefault()
+        togglePlayed(!playedToday)
+        return
+      }
       if ((event.metaKey && event.key === '[') || (event.key === 'Escape' && !fullscreen)) {
         event.preventDefault()
         onBack()
@@ -257,7 +283,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onBack])
+  }, [onBack, song, togglePlayed, playedToday])
 
   // Côte à côte ou l'une sous l'autre selon les proportions de la zone (Split View, fenêtre étroite).
   useEffect(() => {
@@ -325,6 +351,19 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
               {song.artist}
             </span>}
         </h1>
+        {song.status === 'done' && (
+          <label className="played-toggle" title="Joué aujourd’hui (J)">
+            <input type="checkbox" className="visually-hidden" checked={playedToday} aria-label="Joué aujourd’hui" aria-keyshortcuts="J" onChange={(e) => togglePlayed(e.target.checked)} />
+            <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">
+              <circle cx="11" cy="11" r="10" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              {playedToday && <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
+            </svg>
+            <span className="played-label">Joué</span>
+          </label>
+        )}
+        <p className="visually-hidden" aria-live="polite">
+          {announce}
+        </p>
         {showYouTube && (
           <a
             className="icon-button"

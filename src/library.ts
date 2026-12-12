@@ -24,6 +24,7 @@ export interface Song {
   settings?: Record<string, object> // réglages de chaque lecteur, par nom de fichier (« youtube.txt » pour YouTube)
   metronome?: MetronomeSettings
   status?: 'learning' | 'done' | 'later' // absent : À travailler
+  playedAt?: number // dernière lecture cochée à la main (ms) ; absent : jamais rejoué
 }
 
 export interface SongGroup {
@@ -129,7 +130,7 @@ export function importedSong(group: SongGroup, old: Partial<Song> | undefined, f
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status, playedAt: old?.playedAt }
 }
 
 // État de travail : le rond de la liste passe à l'état suivant à chaque toucher.
@@ -282,4 +283,59 @@ export function placeBubble(card: Box, width: number, height: number, gap: numbe
     left: clamp((card.left + card.right - width) / 2, pageX + inset.left, view.width - pageX - inset.right - width),
     top: clamp(top, barBottom, view.height - pageX - inset.bottom - height),
   }
+}
+
+// Plan de travail « À rejouer » : trois morceaux terminés, les moins récemment rejoués d'abord.
+export interface ReplayPlan {
+  ids: string[]
+  drawnAt: number // une ligne est cochée si playedAt >= drawnAt
+  skipped: string[] // écartés par « Autre morceau » depuis le tirage
+}
+
+export const replaySize = 3
+
+export const replayOrder = (songs: Song[]) =>
+  songs.filter((s) => s.status === 'done').sort((a, b) => (a.playedAt ?? -1) - (b.playedAt ?? -1) || bySong(a, b))
+
+export const drawReplay = (songs: Song[], now: number): ReplayPlan => ({
+  ids: replayOrder(songs).slice(0, replaySize).map((s) => s.id),
+  drawnAt: now,
+  skipped: [],
+})
+
+export const isReplayed = (song: Song, plan: ReplayPlan) => (song.playedAt ?? -Infinity) >= plan.drawnAt
+
+// Lignes affichées : les morceaux du plan encore terminés, à leur place ; les trous et la fin sont complétés
+// par la rotation, les morceaux écartés en dernier.
+export function replayList(songs: Song[], plan: ReplayPlan): Song[] {
+  const order = replayOrder(songs)
+  const kept = plan.ids.map((id) => order.find((s) => s.id === id))
+  const rest = order.filter((s) => !kept.includes(s))
+  const extra = [...rest.filter((s) => !plan.skipped.includes(s.id)), ...rest.filter((s) => plan.skipped.includes(s.id))]
+  const list = kept.flatMap((s) => s ?? extra.shift() ?? [])
+  while (list.length < replaySize && extra.length) list.push(extra.shift()!)
+  return list
+}
+
+// « Autre morceau » sur la ligne index : le premier de la rotation ni affiché ni écarté, sinon les écartés dans l'ordre.
+export function replaceInPlan(songs: Song[], plan: ReplayPlan, index: number): ReplayPlan {
+  const list = replayList(songs, plan)
+  const order = replayOrder(songs).filter((s) => !list.includes(s))
+  const next = order.find((s) => !plan.skipped.includes(s.id)) ?? plan.skipped.map((id) => order.find((s) => s.id === id)).find(Boolean)
+  if (!next) return plan
+  const ids = list.map((s, i) => (i === index ? next.id : s.id))
+  return { ...plan, ids, skipped: [...plan.skipped.filter((id) => id !== next.id), list[index].id] }
+}
+
+// Durée depuis la dernière lecture, en jours calendaires locaux.
+export function playedLabel(playedAt: number | undefined, now: number): string {
+  if (playedAt === undefined) return 'Jamais rejoué'
+  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+  const days = Math.round((day(now) - day(playedAt)) / 86_400_000) // arrondi : jours de 23 ou 25 h
+  if (days <= 0) return 'Joué aujourd’hui'
+  if (days === 1) return 'Joué hier'
+  if (days < 14) return `Joué il y a ${days} jours`
+  if (days < 60) return `Joué il y a ${Math.floor(days / 7)} semaines`
+  if (days < 365) return `Joué il y a ${Math.floor(days / 30)} mois`
+  return 'Joué il y a plus d’un an'
 }

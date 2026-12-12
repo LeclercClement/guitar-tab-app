@@ -1,5 +1,5 @@
 // Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
-import type { Song } from './library.ts'
+import type { ReplayPlan, Song } from './library.ts'
 
 let database: Promise<IDBDatabase> | undefined
 
@@ -57,6 +57,49 @@ function markUnsaved(id: string) {
   } catch {
     // stockage plein ou refusé : seul le compteur est faux, l'enregistrement a réussi
   }
+}
+
+// Plan « À rejouer » et dates remplacées, propres à cet appareil (jamais dans la sauvegarde).
+const planKey = 'replayPlan'
+const previousKey = 'playedPrevious'
+const readJson = (key: string) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null')
+  } catch {
+    return null
+  }
+}
+const writeJson = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // stockage plein ou refusé : le plan sera retiré au prochain lancement
+  }
+}
+
+export function loadReplayPlan(): ReplayPlan | null {
+  const plan = readJson(planKey)
+  return Array.isArray(plan?.ids) && typeof plan.drawnAt === 'number' && Array.isArray(plan.skipped) ? plan : null
+}
+export const saveReplayPlan = (plan: ReplayPlan) => writeJson(planKey, plan)
+
+// Seule écriture de playedAt : une case cochée (maintenant) ou décochée (date précédente remise, ou champ retiré).
+export async function setPlayed(song: Song, played: boolean, update = updateSong) {
+  const previous: Record<string, number | null> = readJson(previousKey) ?? {}
+  const before = song.playedAt ?? null
+  const playedAt = played ? Date.now() : (previous[song.id] ?? undefined)
+  const saved = { ...previous }
+  // Écrit avant l'enregistrement : cocher puis décocher vite retrouve la date précédente.
+  if (played) previous[song.id] = before
+  else delete previous[song.id]
+  writeJson(previousKey, previous)
+  try {
+    await update(song, () => ({ playedAt }))
+  } catch (error) {
+    writeJson(previousKey, saved)
+    throw error
+  }
+  return playedAt
 }
 
 type SongPath = Pick<Song, 'artist' | 'name'>

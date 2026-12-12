@@ -29,8 +29,8 @@ Reprises de `docs/features/features.md`. Clément choisit l'ordre.
 - [ ] **Tableau de bord** : pourcentage de morceaux terminés, morceaux terminés par artiste (classement), artiste préféré (le plus de morceaux terminés), artiste « à travailler » (le plus de morceaux pas encore terminés).
 - [ ] **Réglages** : un écran de réglages, dont l'organisation du dossier d'import (par exemple sans niveau artiste, ou d'autres règles de rangement).
 - [ ] **Suggestions** : proposer des vidéos YouTube du même artiste ou similaires, absentes de la bibliothèque. À trancher avant de lancer : la recherche YouTube demande une clé d'API et un appel réseau à un service tiers, ce que CLAUDE.md exclut aujourd'hui (« pas de service tiers »). Variante sans API : un lien qui ouvre une recherche YouTube dans le navigateur.
-
 - [ ] **tag dans le morceau** : possibilité de changer le tag dans la vue du morceau (pas que sur la vignette)
+- [ ] **Plan de travail** : Ajoute une section qui rappelle 3 morceaux a jouer parmis les terminés, que je coche.Le but etant de creer façons de forcer a rejouer les morceau terminés de manière recurrente pour ne pas les oublier dans le temps. On peut brainstormer sur la meilleure methode si besoin.
 
 ## Organisation des fichiers dans iCloud Drive
 

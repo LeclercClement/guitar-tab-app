@@ -53,3 +53,14 @@ test('hors connexion : message sans lien, puis « Réessayer » relance le lecte
   onLine.mockRestore()
   delete window.YT
 })
+
+test('case « Joué » : seulement pour un morceau Terminé, cochée si la lecture date d’aujourd’hui', () => {
+  const song: Song = { id: 'A', artist: '', name: 'A', files: [], importedAt: 0, playedAt: Date.now() }
+  render(<SongView song={song} onBack={() => {}} />)
+  expect(screen.queryByRole('checkbox', { name: 'Joué aujourd’hui' })).toBeNull()
+  cleanup()
+  render(<SongView song={{ ...song, status: 'done' }} onBack={() => {}} />)
+  expect(screen.getByRole('checkbox', { name: 'Joué aujourd’hui' })).toHaveProperty('checked', true)
+  fireEvent.keyDown(window, { key: 'j' })
+  expect(screen.getByRole('checkbox', { name: 'Joué aujourd’hui' })).toHaveProperty('checked', false)
+})

@@ -1,7 +1,7 @@
 // Sauvegarde des réglages dans un fichier JSON (jamais les fichiers des morceaux), et sa lecture à l'import.
 import type { Song } from './library.ts'
 
-export const backupFields = ['status', 'markers', 'split', 'tab', 'settings', 'metronome'] as const
+export const backupFields = ['status', 'playedAt', 'markers', 'split', 'tab', 'settings', 'metronome'] as const
 export type SongSettings = Partial<Pick<Song, (typeof backupFields)[number]>>
 export type Backup = Record<string, SongSettings>
 

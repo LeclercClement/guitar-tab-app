@@ -3,6 +3,12 @@ import './App.css'
 import {
   bySong,
   describeSong,
+  drawReplay,
+  isReplayed,
+  playedLabel,
+  replaceInPlan,
+  replayList,
+  replayOrder,
   filterSongs,
   formatBytes,
   groupFiles,
@@ -20,10 +26,11 @@ import {
   statusLabel,
   tintIndex,
   toStoredFile,
+  type ReplayPlan,
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, unsavedIds, updateSong } from './storage.ts'
+import { clearAll, clearUnsaved, copyFile, loadReplayPlan, loadSongs, removeFiles, removeSong, saveReplayPlan, saveSong, setPlayed, unsavedCount, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
 import { usePreview } from './Preview.tsx'
@@ -43,6 +50,7 @@ const texts = {
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
   wrongFolder: 'Aucun morceau retiré : ce dossier n’a aucun morceau en commun avec l’appli. Vérifiez que vous avez choisi le dossier Guitare.',
   statusError: 'L’état du morceau n’a pas pu être enregistré.',
+  playedError: 'La date de lecture n’a pas pu être enregistrée.',
   saved: 'Réglages sauvegardés. Gardez le fichier à la racine du dossier Guitare dans iCloud Drive : ils seront restaurés si vous réinstallez l’appli.',
   badBackup: 'Fichier de sauvegarde illisible : réglages non restaurés.',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
@@ -119,6 +127,15 @@ const WarningIcon = () => (
   </svg>
 )
 
+// Deux flèches opposées : « Autre morceau ».
+const SwapIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />
+  </svg>
+)
+
+const doneText = (n: number) => (n === 1 ? 'C’est joué.' : `Les ${n} sont joués.`)
+
 const sortSongs = (songs: Song[]) => songs.sort(bySong)
 
 const isStandalone = () =>
@@ -142,6 +159,13 @@ function App() {
   // Morceaux marqués depuis le dernier changement de recherche ou de filtre : ils restent à leur place.
   const [kept, setKept] = useState<Set<string>>(new Set())
   const [announce, setAnnounce] = useState('')
+  // Plan « À rejouer », retenu sur l'appareil.
+  const [plan, setPlanState] = useState(loadReplayPlan)
+  const [now] = useState(Date.now) // durées « Joué il y a… » : en jours, l'heure du lancement suffit
+  const setPlan = (next: ReplayPlan) => {
+    saveReplayPlan(next)
+    setPlanState(next)
+  }
   const searchRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -199,6 +223,26 @@ function App() {
     selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [loaded])
 
+  // Au lancement : nouvelle liste s'il n'y en a pas ou si la précédente était entièrement cochée.
+  useEffect(() => {
+    if (!songs || (plan && !replayList(songs, plan).every((s) => isReplayed(s, plan)))) return
+    // oxlint-disable-next-line react/set-state-in-effect -- tirage au lancement, une fois la bibliothèque chargée
+    setPlan(drawReplay(songs, Date.now()))
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, une fois la bibliothèque chargée
+  }, [loaded])
+
+  // Les lignes complétées (morceau sorti des Terminés ou retiré) sont retenues : elles ne bougent plus quand on coche.
+  const replay = songs && plan ? replayList(songs, plan) : []
+  const replayIds = replay.map((s) => s.id).join('\n')
+  const importing = progress !== null || missing !== null
+  useEffect(() => {
+    // Pas avant le chargement de la bibliothèque ni pendant un import : la liste serait vide et le plan effacé.
+    if (!songs || importing) return
+    // oxlint-disable-next-line react/set-state-in-effect -- retient les lignes complétées dans localStorage
+    if (plan && replayIds !== plan.ids.join('\n')) setPlan({ ...plan, ids: replayIds ? replayIds.split('\n') : [] })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- setPlan ne change que plan
+  }, [replayIds, plan, songs, importing])
+
   useEffect(() => {
     const onNavigate = () => setOpenId(songIdFromHash(location.hash))
     // popstate suffit : il est aussi émis quand l'adresse change d'ancre (Précédent, saisie dans la barre).
@@ -222,7 +266,6 @@ function App() {
     if (openId === null) selectedRef.current?.focus()
   }, [openId])
 
-  const importing = progress !== null || missing !== null
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
@@ -408,6 +451,26 @@ function App() {
     }
   }
 
+  async function togglePlayed(song: Song, played: boolean) {
+    const previous = song.playedAt
+    const apply = (value: number | undefined) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, playedAt: value } : s)))
+    apply(played ? Date.now() : undefined) // remplacée par la vraie date dès l'enregistrement
+    const allDone = played && replay.every((s) => s.id === song.id || isReplayed(s, plan!))
+    setAnnounce(played ? `${song.name} : joué aujourd’hui.${allDone ? ` ${doneText(replay.length)}` : ''}` : `${song.name} : date précédente remise.`)
+    try {
+      apply(await setPlayed(song, played))
+    } catch {
+      apply(previous)
+      setNotice({ text: texts.playedError, alert: true })
+    }
+  }
+
+  function replaceReplay(index: number) {
+    const next = replaceInPlan(songs!, plan!, index)
+    setAnnounce(`${songs!.find((s) => s.id === next.ids[index])!.name} remplace ${replay[index].name}.`)
+    setPlan(next)
+  }
+
   function open(song: Song) {
     setSelectedId(song.id)
     localStorage.setItem(selectedKey, song.id)
@@ -507,6 +570,9 @@ function App() {
     if (sections.at(-1)?.artist !== song.artist) sections.push({ artist: song.artist, songs: [] })
     sections.at(-1)!.songs.push(song)
   }
+
+  const replayDone = replay.length > 0 && replay.every((s) => isReplayed(s, plan!))
+  const canReplace = replayOrder(songs ?? []).length > replay.length
 
   if (openSong) return <SongView key={openSong.id} song={openSong} onBack={closeSong} />
   if (openId !== null && songs === null) return null // la bibliothèque se charge
@@ -674,6 +740,46 @@ function App() {
             <p className="visually-hidden" aria-live="polite">
               {announce}
             </p>
+            {!filtering && !importing && replay.length > 0 && (
+              <section className="replay" aria-labelledby="replay-title">
+                <header className="replay-header">
+                  <div>
+                    <h2 id="replay-title">À rejouer</h2>
+                    <p className="replay-caption">{replayDone ? doneText(replay.length) : 'Des morceaux terminés à reprendre.'}</p>
+                  </div>
+                  {replayDone && (
+                    <button className="text-button" onClick={() => setPlan(drawReplay(songs, Date.now()))}>
+                      Nouvelle liste
+                    </button>
+                  )}
+                </header>
+                <ul role="list">
+                  {replay.map((song, index) => {
+                    const played = isReplayed(song, plan!)
+                    return (
+                      <li key={song.id} className="replay-row">
+                        <label className="replay-check">
+                          <input type="checkbox" className="visually-hidden" checked={played} aria-label={`Joué : ${song.name}`} onChange={(e) => togglePlayed(song, e.target.checked)} />
+                          <StatusIcon status={played ? 'done' : undefined} size={24} />
+                        </label>
+                        <button className="replay-open" onClick={() => open(song)}>
+                          <span className="replay-name">{song.name}</span>
+                          <span className="replay-detail">
+                            {song.artist || 'Sans artiste'} · {playedLabel(song.playedAt, now)}
+                          </span>
+                        </button>
+                        {canReplace && (
+                          <button className="text-button replay-other" disabled={played} aria-label={`Autre morceau à la place de ${song.name}`} title="Autre morceau" onClick={() => replaceReplay(index)}>
+                            <SwapIcon />
+                            <span className="replay-other-label">Autre morceau</span>
+                          </button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )}
             {!visible.length && (
               <section className="empty empty-results">
                 <h2>Aucun morceau ne correspond</h2>
@@ -706,6 +812,7 @@ function App() {
                             </span>
                             <span className="song-text">
                               <span className="song-name">{song.name}</span>
+                              {song.status === 'done' && <span className="song-played">{playedLabel(song.playedAt, now)}</span>}
                               <span className="badges">
                                 {describeSong(song)
                                   .split(' · ')
