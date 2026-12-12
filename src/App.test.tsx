@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { loadSongs, removeSong, saveSong, updateSong } from './storage.ts'
@@ -200,4 +200,49 @@ test('« Sauvegarder les réglages… » télécharge le fichier et remet le com
   expect(screen.queryByText(/non sauvegardés/)).toBeNull()
   expect(localStorage.getItem('unsavedSongs')).toBeNull()
   click.mockRestore()
+})
+
+// Aperçu : gestes souris et tactiles, avec de faux minuteurs.
+test('aperçu : il se ferme quand on ouvre le morceau, et le clic d’un appui long est ignoré', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const videoSong = { ...song, files: [{ name: 'Hotel California.mp4', size: 1, lastModified: 1, type: '' }] }
+  vi.mocked(loadSongs).mockResolvedValue([videoSong])
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {
+    history.replaceState(null, '', '/')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  render(<App />)
+  const card = () => screen.getByRole('button', { name: /Hotel California/ })
+  const goBack = () => fireEvent.click(screen.getByRole('button', { name: 'Morceaux' }))
+  const longPress = () => {
+    fireEvent.pointerDown(card(), { pointerType: 'touch' })
+    act(() => vi.advanceTimersByTime(600))
+  }
+  await screen.findByRole('button', { name: /Hotel California/ })
+
+  // Survol souris puis clic avant 1 s : rien ne s'ouvre plus tard.
+  fireEvent.pointerMove(card(), { pointerType: 'mouse', clientX: 10, clientY: 10 })
+  fireEvent.click(card())
+  expect(location.hash).toContain('morceau=')
+  act(() => vi.advanceTimersByTime(2500))
+  goBack()
+  expect(document.querySelector('.preview')).toBeNull()
+
+  // Appui long : le clic du relâchement n'ouvre pas le morceau.
+  longPress()
+  expect(document.querySelector('.preview')).not.toBeNull()
+  fireEvent.pointerUp(card(), { pointerType: 'touch' })
+  fireEvent.click(card())
+  expect(location.hash).toBe('')
+  expect(document.querySelector('.preview')).not.toBeNull()
+
+  // Toucher ensuite la carte soulevée ouvre le morceau ; au retour, plus d'aperçu.
+  fireEvent.click(card())
+  expect(location.hash).toContain('morceau=')
+  goBack()
+  expect(document.querySelector('.preview')).toBeNull()
+
+  back.mockRestore()
+  vi.mocked(loadSongs).mockResolvedValue([])
+  vi.useRealTimers()
 })

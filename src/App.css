@@ -1931,3 +1931,87 @@ a.icon-button {
   max-width: 180px;
   min-height: 44px;
 }
+
+/* Aperçu au survol (Mac) ou à l'appui long (iPad) */
+.songs li {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.preview {
+  position: fixed;
+  z-index: 4;
+  border-radius: var(--radius-l);
+  background: var(--canvas);
+  box-shadow: var(--shadow-floating);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.preview video,
+.preview iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.preview .ready {
+  opacity: 1;
+}
+
+.preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.songs li.lifted {
+  position: relative;
+  z-index: 3;
+  transform: scale(1.02);
+  box-shadow: var(--shadow-floating);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview {
+    animation: preview-in 0.15s;
+  }
+
+  .preview video,
+  .preview iframe {
+    transition: opacity 0.15s;
+  }
+
+  .preview-backdrop {
+    animation: preview-fade 0.15s;
+  }
+
+  .songs li.lifted {
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .songs li.lifted {
+    transform: none;
+  }
+}
+
+@keyframes preview-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes preview-fade {
+  from {
+    opacity: 0;
+  }
+}

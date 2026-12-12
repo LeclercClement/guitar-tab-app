@@ -26,6 +26,7 @@ import {
 import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, updateSong } from './storage.ts'
 import { backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
+import { usePreview } from './Preview.tsx'
 import { registerServiceWorker } from './update.ts'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
@@ -142,6 +143,7 @@ function App() {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const selectedRef = useRef<HTMLButtonElement>(null)
+  const preview = usePreview((song) => open(song))
   const cancelRef = useRef(false)
   // Morceaux disparus proposés au retrait ; la réponse du <dialog> résout la promesse d'askRemove.
   const [missing, setMissing] = useState<Song[] | null>(null)
@@ -676,13 +678,14 @@ function App() {
                   <ul className="songs" role="list" aria-labelledby={`artist-${index}`}>
                     {section.songs.map((song) => {
                       const selected = song.id === selectedId
+                      const gestures = preview.bind(song)
                       return (
-                        <li key={song.id}>
+                        <li key={song.id} {...gestures.card}>
                           <button
                             className="song"
                             aria-current={selected || undefined}
                             ref={selected ? selectedRef : undefined}
-                            onClick={() => open(song)}
+                            {...gestures.song}
                           >
                             <span className="monogram" data-tint={tintIndex(song.artist)} aria-hidden="true">
                               {monogram(song.name)}
@@ -755,6 +758,7 @@ function App() {
           </section>
         )}
       </main>
+      {preview.bubble}
 
       <dialog ref={dialogRef} aria-labelledby="clear-title" className="confirm">
         <h2 id="clear-title">Effacer tous les morceaux ?</h2>

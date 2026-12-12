@@ -1,6 +1,7 @@
 // Logique pure de la bibliothèque : regroupement des fichiers importés, comparaison pour le réimport, textes.
 import type { MetronomeSettings } from './metronome.ts'
 import type { Marker } from './player.ts'
+import { parseYouTube } from './youtube.ts'
 
 export interface StoredFile {
   name: string
@@ -250,3 +251,35 @@ export function monogram(name: string): string {
 
 // Teinte du monogramme (0 à 3) : la même pour tous les morceaux d'un artiste.
 export const tintIndex = (artist: string) => [...artist].reduce((sum, c) => sum + c.codePointAt(0)!, 0) % 4
+
+// Aperçu au survol
+export type Source = { file: string; start: number } | { youtube: string; start: number }
+
+// Point A enregistré pour ce lecteur, s'il est positif, sinon 0.
+const loopStart = (song: Song, key: string) => {
+  const a = (song.settings?.[key] as { loop?: { a?: unknown } } | undefined)?.loop?.a
+  return typeof a === 'number' && a > 0 ? a : 0
+}
+
+// Source de l'aperçu : le fichier vidéo d'abord (local, toujours disponible), sinon YouTube si en ligne.
+export function previewSource(song: Song, online: boolean): Source | undefined {
+  const video = song.files.find((f) => fileKind(f.name) === 'video')
+  if (video) return { file: video.name, start: loopStart(song, video.name) }
+  const id = online && song.youtubeUrl ? parseYouTube(song.youtubeUrl)?.id : undefined
+  if (id) return { youtube: id, start: Math.round(loopStart(song, youtubeSettingsKey)) }
+}
+
+export type Box = { top: number; right: number; bottom: number; left: number }
+
+// Position de la bulle : centrée sur la carte, au-dessus si la place le permet sous la barre (64 px), sinon
+// en dessous, toujours ramenée dans l'écran (marges --page-x + zones sûres).
+export function placeBubble(card: Box, width: number, height: number, gap: number, view: { width: number; height: number }, inset: Box, pageX: number) {
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
+  const barBottom = 64 + inset.top
+  const above = card.top - gap - height
+  const top = above >= barBottom ? above : card.bottom + gap
+  return {
+    left: clamp((card.left + card.right - width) / 2, pageX + inset.left, view.width - pageX - inset.right - width),
+    top: clamp(top, barBottom, view.height - pageX - inset.bottom - height),
+  }
+}
