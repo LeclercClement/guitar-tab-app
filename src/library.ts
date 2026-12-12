@@ -143,3 +143,50 @@ export function importSummary(added: number, updated: number, cancelled: boolean
   const text = plural(added, 'morceau ajouté', 'morceaux ajoutés')
   return updated ? `${text}, ${updated} mis à jour.` : `${text}.`
 }
+
+// Écran du morceau
+
+const kindLabel = (name: string) => (fileKind(name) === 'pdf' ? 'PDF' : 'Guitar Pro')
+
+// Nom court d'une tablature pour le sélecteur : « Hotel California - solo.pdf » → « Solo »,
+// « Hotel California.gp » → « Guitar Pro ». Deux noms identiques reçoivent leur type, sinon le nom du fichier.
+export function tabLabels(songName: string, names: string[]): string[] {
+  const song = songName.normalize('NFC').toLocaleLowerCase('fr')
+  const labels = names.map((name) => {
+    let base = name.normalize('NFC')
+    base = base.slice(0, base.lastIndexOf('.'))
+    const rest = base.slice(song.length)
+    if (base.toLocaleLowerCase('fr').startsWith(song) && /^($|[\s\-–_])/.test(rest)) base = rest
+    base = base.replace(/^[\s\-–_]+/, '').trim()
+    return base ? base[0].toLocaleUpperCase('fr') + base.slice(1) : kindLabel(name)
+  })
+  const isDuplicate = (list: string[], label: string) => list.indexOf(label) !== list.lastIndexOf(label)
+  const typed = labels.map((label, i) => (isDuplicate(labels, label) ? `${label} (${kindLabel(names[i])})` : label))
+  return typed.map((label, i) => (isDuplicate(typed, label) ? names[i] : label))
+}
+
+export const songHash = (id: string) => `#morceau=${encodeURIComponent(id)}`
+
+// null : la liste des morceaux.
+export function songIdFromHash(hash: string): string | null {
+  if (!hash.startsWith('#morceau=')) return null
+  try {
+    return decodeURIComponent(hash.slice('#morceau='.length))
+  } catch {
+    return '' // adresse abîmée : traitée comme un morceau inconnu
+  }
+}
+
+// Séparateur : part du premier panneau en %, chaque panneau garde au moins 25 %.
+export const minSplit = 25
+export const maxSplit = 75
+export const clampSplit = (value: number) => Math.min(maxSplit, Math.max(minSplit, Math.round(value)))
+
+// Nouvelle position après une touche, undefined si la touche ne concerne pas le séparateur.
+export function keySplit(key: string, value: number, fallback: number): number | undefined {
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return clampSplit(value - 5)
+  if (key === 'ArrowRight' || key === 'ArrowDown') return clampSplit(value + 5)
+  if (key === 'Home') return minSplit
+  if (key === 'End') return maxSplit
+  if (key === 'Enter') return fallback
+}

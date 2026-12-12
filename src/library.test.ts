@@ -4,10 +4,14 @@ import {
   formatBytes,
   groupFiles,
   importSummary,
+  keySplit,
   needsCopy,
   parseYoutubeUrl,
   planImport,
   sameContent,
+  songHash,
+  songIdFromHash,
+  tabLabels,
   type Song,
 } from './library.ts'
 
@@ -170,4 +174,53 @@ test('importSummary', () => {
   expect(importSummary(0, 2, false)).toBe('2 morceaux mis à jour.')
   expect(importSummary(0, 0, false)).toBe('Aucun changement.')
   expect(importSummary(4, 1, true)).toBe('Import annulé. 5 morceaux importés.')
+})
+
+describe('tabLabels', () => {
+  test('retire le nom du morceau et les séparateurs, met une majuscule', () => {
+    expect(tabLabels('Hotel California', ['Hotel California - solo.pdf', 'Hotel California.gp'])).toEqual([
+      'Solo',
+      'Guitar Pro',
+    ])
+    expect(tabLabels('Wish', ['Wish_rythmique.gp5', 'wish – intro.PDF', 'Partie 2.pdf'])).toEqual([
+      'Rythmique',
+      'Intro',
+      'Partie 2',
+    ])
+  })
+
+  test('fichier au nom du morceau : son type', () => {
+    expect(tabLabels('Wish', ['Wish.pdf'])).toEqual(['PDF'])
+  })
+
+  test('ne coupe pas un mot qui commence comme le morceau', () => {
+    expect(tabLabels('Time', ['Timeless.pdf'])).toEqual(['Timeless'])
+  })
+
+  test('nom du morceau en NFC, fichier en NFD', () => {
+    expect(tabLabels('\u00c9t\u00e9', ['E\u0301te\u0301 - solo.pdf'])).toEqual(['Solo'])
+  })
+
+  test('doublons : le type, puis le nom du fichier', () => {
+    expect(tabLabels('A', ['A - solo.gp', 'A - solo.pdf'])).toEqual(['Solo (Guitar Pro)', 'Solo (PDF)'])
+    expect(tabLabels('A', ['A.gp', 'A.gp5'])).toEqual(['A.gp', 'A.gp5'])
+  })
+})
+
+test('adresse d’un morceau : aller-retour et cas limites', () => {
+  const id = 'AC/DC/Back in Black #1 & 50 %'
+  expect(songIdFromHash(songHash(id))).toBe(id)
+  expect(songIdFromHash('')).toBeNull()
+  expect(songIdFromHash('#autre')).toBeNull()
+  expect(songIdFromHash('#morceau=%E0')).toBe('')
+})
+
+test('keySplit : pas de 5 %, bornes 25–75, Entrée = défaut', () => {
+  expect(keySplit('ArrowRight', 50, 40)).toBe(55)
+  expect(keySplit('ArrowUp', 27, 40)).toBe(25)
+  expect(keySplit('ArrowDown', 74, 40)).toBe(75)
+  expect(keySplit('Home', 50, 40)).toBe(25)
+  expect(keySplit('End', 50, 40)).toBe(75)
+  expect(keySplit('Enter', 70, 40)).toBe(40)
+  expect(keySplit('a', 50, 40)).toBeUndefined()
 })

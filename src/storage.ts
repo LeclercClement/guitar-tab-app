@@ -62,3 +62,10 @@ export async function clearAll() {
   for (const name of names) await root.removeEntry(name, { recursive: true })
   await songsStore('readwrite', (store) => store.clear())
 }
+
+// Fichier d'un morceau tel qu'il a été copié dans l'OPFS ; rejette (NotFoundError) s'il n'y est pas.
+export async function readSongFile(song: SongPath, name: string): Promise<File> {
+  let folder = await navigator.storage.getDirectory()
+  for (const dir of songDirs(song)) folder = await folder.getDirectoryHandle(dir)
+  return (await folder.getFileHandle(name)).getFile()
+}

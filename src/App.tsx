@@ -9,10 +9,13 @@ import {
   parseYoutubeUrl,
   planImport,
   plural,
+  songHash,
+  songIdFromHash,
   toStoredFile,
   type Song,
 } from './library.ts'
 import { clearAll, copyFile, loadSongs, removeFiles, saveSong } from './storage.ts'
+import SongView from './SongView.tsx'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
 const selectedKey = 'selectedSong'
@@ -21,6 +24,7 @@ const installDismissedKey = 'installHintDismissed'
 const texts = {
   noSongs: 'Aucun morceau trouvé dans ce dossier. Choisissez le dossier Guitare, organisé en Artiste/Morceau.',
   noSpace: 'Espace insuffisant sur cet appareil. Libérez de la place ou exportez les vidéos en 720p, puis réimportez.',
+  unknownSong: 'Ce morceau n’est plus dans la bibliothèque.',
   noFolderPicker: 'Ce navigateur ne permet pas de choisir un dossier. Mettez à jour l’iPad vers iPadOS 18.4 ou plus récent.',
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
@@ -48,6 +52,8 @@ function App() {
   const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null)
   const [installHint, setInstallHint] = useState(false)
   const [usage, setUsage] = useState<number>()
+  // Le morceau ouvert vient de l'adresse (#morceau=…) : Précédent, ⌘[ et le rechargement fonctionnent.
+  const [openId, setOpenId] = useState(() => songIdFromHash(location.hash))
   const inputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -79,11 +85,34 @@ function App() {
   const loaded = songs !== null
   useEffect(() => selectedRef.current?.scrollIntoView?.({ block: 'nearest' }), [loaded])
 
+  useEffect(() => {
+    const onNavigate = () => setOpenId(songIdFromHash(location.hash))
+    // popstate suffit : il est aussi émis quand l'adresse change d'ancre (Précédent, saisie dans la barre).
+    window.addEventListener('popstate', onNavigate)
+    return () => window.removeEventListener('popstate', onNavigate)
+  }, [])
+
+  const openSong = songs?.find((s) => s.id === openId)
+
+  // Adresse vers un morceau inconnu : retour à la liste avec un message.
+  useEffect(() => {
+    if (songs === null || openId === null || openSong) return
+    history.replaceState(null, '', location.pathname + location.search)
+    // oxlint-disable-next-line react/set-state-in-effect -- dépend de la bibliothèque chargée de façon asynchrone
+    setOpenId(null)
+    setNotice({ text: texts.unknownSong, alert: true })
+  }, [songs, openId, openSong])
+
+  // Au retour à la liste, la ligne du morceau reprend le focus.
+  useEffect(() => {
+    if (openId === null) selectedRef.current?.focus()
+  }, [openId])
+
   const importing = progress !== null
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && canPickFolder) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && openId === null && canPickFolder) {
         event.preventDefault()
         inputRef.current?.click()
       } else if (event.key === 'Escape' && importing) {
@@ -92,7 +121,7 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [importing])
+  }, [importing, openId])
 
   function cancelImport() {
     cancelRef.current = true
@@ -190,10 +219,19 @@ function App() {
     }
   }
 
-  function choose(song: Song) {
+  function open(song: Song) {
     setSelectedId(song.id)
     localStorage.setItem(selectedKey, song.id)
     if (!notice?.alert) setNotice(null)
+    history.pushState({ fromList: true }, '', songHash(song.id))
+    setOpenId(song.id)
+  }
+
+  // Revient à l'entrée précédente si c'est la liste, sinon remplace l'adresse : jamais d'entrée en double.
+  function closeSong() {
+    if ((history.state as { fromList?: boolean } | null)?.fromList) history.back()
+    else history.replaceState(null, '', location.pathname + location.search)
+    setOpenId(null) // sans attendre popstate : un second appui ne revient pas deux fois en arrière
   }
 
   // Flèches haut et bas pour passer d'une ligne à l'autre.
@@ -231,6 +269,9 @@ function App() {
     if (sections.at(-1)?.artist !== song.artist) sections.push({ artist: song.artist, songs: [] })
     sections.at(-1)!.songs.push(song)
   }
+
+  if (openSong) return <SongView key={openSong.id} song={openSong} onBack={closeSong} />
+  if (openId !== null && songs === null) return null // la bibliothèque se charge
 
   return (
     <div className="app">
@@ -325,17 +366,15 @@ function App() {
                             className="song"
                             aria-current={selected || undefined}
                             ref={selected ? selectedRef : undefined}
-                            onClick={() => choose(song)}
+                            onClick={() => open(song)}
                           >
                             <span className="song-text">
                               <span className="song-name">{song.name}</span>
                               <span className="secondary">{describeSong(song)}</span>
                             </span>
-                            {selected && (
-                              <span className="check" aria-hidden="true">
-                                ✓
-                              </span>
-                            )}
+                            <span className="chevron" aria-hidden="true">
+                              ›
+                            </span>
                           </button>
                         </li>
                       )

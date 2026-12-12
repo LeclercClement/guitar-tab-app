@@ -9,6 +9,7 @@
   --destructive: #d70015;
   --destructive-fill: #d70015;
   --surface: #f2f2f7;
+  --segment: #fff;
   font-family: system-ui, -apple-system, sans-serif;
   font-size: 100%;
   line-height: 1.35;
@@ -26,6 +27,7 @@
     --destructive: #ff6961;
     --destructive-fill: #c4001a;
     --surface: #1c1c1e;
+    --segment: #636366;
   }
 }
 
@@ -260,9 +262,10 @@ p.banner {
   white-space: nowrap;
 }
 
-.check {
-  color: var(--accent);
-  font-weight: 600;
+.chevron {
+  color: var(--secondary);
+  font-size: 1.375rem;
+  line-height: 1;
   padding-left: 12px;
 }
 
@@ -339,6 +342,255 @@ p.banner {
 
 .confirm-actions .filled-button {
   min-height: 44px;
+}
+
+/* Écran du morceau : la page ne défile pas, les panneaux prennent toute la hauteur */
+.song-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.song-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(44px + env(safe-area-inset-top));
+  padding-inline: calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right));
+}
+
+.back-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 4px 8px;
+}
+
+.song-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-title:focus {
+  outline: none; /* reçoit le focus à l'ouverture, pour les lecteurs d'écran */
+}
+
+.song-title .secondary {
+  font-size: inherit;
+  font-weight: 400;
+}
+
+/* Contrôle segmenté (2 ou 3 tablatures) : des boutons radio natifs */
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  max-width: 50%;
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.segmented label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 12em;
+  min-height: 44px; /* surface touchable ; la bordure transparente garde le dessin de 40 px */
+  padding-inline: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 9px;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.segmented span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label:has(:checked) {
+  background: var(--segment);
+  box-shadow: 0 1px 3px -2px rgb(0 0 0 / 0.15); /* -2px : l'ombre suit la partie peinte, pas la bordure */
+  font-weight: 600;
+}
+
+.segmented label:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tab-select {
+  min-height: 44px;
+  max-width: 40%;
+  font: inherit;
+}
+
+/* Contrôle segmenté sur une zone large, menu sinon (et toujours au-delà de 3 tablatures) */
+@media (max-width: 599px) {
+  .segmented {
+    display: none;
+  }
+}
+
+@media (min-width: 600px) {
+  .segmented + .tab-select {
+    display: none;
+  }
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: 100% / var(--split) 1px minmax(0, 1fr);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.panes.stacked {
+  grid-template: var(--split) 1px minmax(0, 1fr) / 100%;
+}
+
+.panes.single {
+  grid-template: 100% / 100%;
+}
+
+.pane {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane > * {
+  grid-area: 1 / 1;
+}
+
+.pane:not(.video-pane) {
+  background: var(--surface);
+}
+
+.video-pane {
+  background: #000;
+  color: #fff;
+}
+
+.video-pane video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dragging video {
+  pointer-events: none;
+}
+
+.pane-message {
+  margin: 0;
+  padding: 20px;
+  text-align: center;
+}
+
+.loading {
+  color: #98989d;
+  animation: appear 0s 0.5s both; /* « Chargement… » seulement au-delà de 0,5 s */
+  pointer-events: none; /* ne bloque pas les commandes de la vidéo */
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px;
+  text-align: center;
+  color: var(--secondary);
+}
+
+.placeholder p {
+  margin: 0;
+}
+
+.placeholder-title {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--accent);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Séparateur : trait de 1 px, poignée 4 × 36, zone de saisie de 44 px */
+.separator {
+  position: relative;
+  z-index: 1;
+  background: var(--separator);
+  touch-action: none;
+  cursor: col-resize;
+}
+
+/* La vidéo vient avant le séparateur : la zone de saisie déborde côté tablature, jamais sur la vidéo */
+.separator::before {
+  content: '';
+  position: absolute;
+  inset: 0 -43px 0 0;
+}
+
+.separator::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 36px;
+  translate: -50% -50%;
+  border-radius: 2px;
+  background: var(--secondary);
+}
+
+.stacked > .separator {
+  cursor: row-resize;
+}
+
+.stacked > .separator::before {
+  inset: 0 0 -43px 0;
+}
+
+.stacked > .separator::after {
+  width: 36px;
+  height: 4px;
+}
+
+.separator:focus-visible {
+  outline-offset: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
