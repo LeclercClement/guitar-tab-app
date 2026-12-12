@@ -14,6 +14,7 @@ Clément lance chaque étape. Les modifications sont écrites directement sur `m
 - [X] **7. Guitar Pro** : afficher la tablature .gp/.gpx du morceau, la jouer avec un curseur, régler le tempo, boucler un passage, choisir les pistes.
 - [x] **8. Réglages par morceau** : l'appli retient la vitesse, les boucles et la disposition de chaque morceau (IndexedDB) et les remet en place à l'ouverture.
 - [ ] **Métronome** : tempo réglable (30 à 250 BPM), accent facultatif sur le 1er temps (2, 3 ou 4 temps), réglages retenus par morceau.
+- [x] **Mode hors ligne** : l'appli s'ouvre sans réseau (service worker) et propose les nouvelles versions par une bannière.
 
 ## Organisation des fichiers dans iCloud Drive
 
@@ -35,6 +36,5 @@ Conseil : exporter les vidéos en 720p pour économiser la place sur l'iPad.
 
 ## Plus tard
 
-- Mode hors ligne complet (service worker).
 - Synchronisation vidéo et tablature par repères.
 - Montée progressive du tempo.

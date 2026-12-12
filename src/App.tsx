@@ -24,6 +24,7 @@ import {
 import { clearAll, clearUnsaved, copyFile, loadSongs, removeFiles, removeSong, saveSong, unsavedCount, updateSong } from './storage.ts'
 import { backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
+import { registerServiceWorker } from './update.ts'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
 const selectedKey = 'selectedSong'
@@ -102,6 +103,10 @@ function App() {
   const [missing, setMissing] = useState<Song[] | null>(null)
   const removeDialogRef = useRef<HTMLDialogElement>(null)
   const answerRef = useRef<(remove: boolean) => void>(undefined)
+  // Nouvelle version prête (service worker en attente) : la fonction qui l'active, ou null.
+  const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null)
+
+  useEffect(() => registerServiceWorker((apply) => setApplyUpdate(() => apply)), [])
 
   useEffect(() => {
     if (!missing) return
@@ -478,6 +483,19 @@ function App() {
       <input type="file" multiple hidden ref={(el) => { inputRef.current = el; el?.setAttribute('webkitdirectory', '') }} onChange={onFilesChosen} />
 
       <main className="column content">
+        <div role="status">
+          {applyUpdate && !importing && (
+            <div className="banner">
+              <p>Une nouvelle version est prête.</p>
+              <button className="text-button" onClick={applyUpdate}>
+                Mettre à jour
+              </button>
+              <button className="icon-button" aria-label="Fermer" onClick={() => setApplyUpdate(null)}>
+                ×
+              </button>
+            </div>
+          )}
+        </div>
         <div role="status">
           {notice && !notice.alert && (
             <div className="banner">

@@ -1,7 +1,8 @@
 import { alphaTab } from '@coderline/alphatab-vite'
 import react from '@vitejs/plugin-react'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
@@ -35,6 +36,18 @@ function libraryAssets(): Plugin {
       for (const [dir, source] of Object.entries(assetDirs))
         for (const name of readdirSync(source).filter((n) => !skipped.test(n)))
           this.emitFile({ type: 'asset', fileName: `${dir}/${name}`, source: readFileSync(join(source, name)) })
+    },
+    // Hors ligne : sw.js reçoit la liste de tout dist/ (chemins relatifs à la portée) et une version tirée de son contenu.
+    writeBundle({ dir = 'dist' }) {
+      const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile() && e.name !== 'sw.js')
+        .map((e) => relative(dir, join(e.parentPath, e.name)).replaceAll('\\', '/'))
+        .sort()
+      const hash = createHash('sha256')
+      for (const file of files) hash.update(file).update(readFileSync(join(dir, file)))
+      const precache = { version: hash.digest('hex').slice(0, 12), files }
+      const sw = join(dir, 'sw.js')
+      writeFileSync(sw, `self.__PRECACHE__ = ${JSON.stringify(precache)}\n` + readFileSync(sw, 'utf8'))
     },
   }
 }
