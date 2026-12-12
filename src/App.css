@@ -1,0 +1,348 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --text: #000;
+  --secondary: #6e6e73;
+  --separator: #d1d1d6;
+  --accent: #0066cc; /* bleu système assombri : contraste AA sur fond blanc */
+  --accent-fill: #0066cc;
+  --destructive: #d70015;
+  --destructive-fill: #d70015;
+  --surface: #f2f2f7;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 100%;
+  line-height: 1.35;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000;
+    --text: #fff;
+    --secondary: #98989d;
+    --separator: #38383a;
+    --accent: #4da3ff;
+    --accent-fill: #0062cc; /* fond assez foncé pour un texte blanc lisible */
+    --destructive: #ff6961;
+    --destructive-fill: #c4001a;
+    --surface: #1c1c1e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Un élément atteint au clavier ne passe pas sous la barre collante */
+html {
+  scroll-padding-top: calc(52px + env(safe-area-inset-top));
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1.0625rem; /* 17 px */
+}
+
+.app {
+  min-height: 100dvh;
+}
+
+.column {
+  max-width: 720px;
+  margin-inline: auto;
+  padding-inline: calc(20px + env(safe-area-inset-left)) calc(20px + env(safe-area-inset-right));
+}
+
+.secondary {
+  color: var(--secondary);
+  font-size: 0.9375rem; /* 15 px */
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button:not(:disabled):active {
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.text-button {
+  color: var(--accent);
+  padding-inline: 8px;
+  border-radius: 8px;
+}
+
+.icon-button {
+  font-size: 1.375rem;
+  line-height: 1;
+  border-radius: 22px;
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .text-button:not(:disabled):hover,
+  .icon-button:not(:disabled):hover,
+  .menu-item:hover,
+  .song:hover {
+    background: var(--surface);
+  }
+}
+
+.filled-button {
+  min-height: 50px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  background: var(--accent-fill);
+  color: #fff;
+  font-weight: 600;
+}
+
+.filled-button.destructive {
+  background: var(--destructive-fill);
+}
+
+.destructive-text {
+  color: var(--destructive);
+}
+
+/* Barre du haut fixe */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: env(safe-area-inset-top);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.bar-content {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+}
+
+.bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+/* Menu « ⋯ » : sous le bouton, aligné sur le bord droit de la colonne */
+.menu {
+  position: fixed;
+  inset: auto;
+  top: calc(env(safe-area-inset-top) + 52px);
+  right: max(calc(20px + env(safe-area-inset-right)), calc(50vw - 340px));
+  margin: 0;
+  padding: 6px;
+  border: 0.5px solid var(--separator);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.2);
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  padding-inline: 12px;
+  text-align: left;
+  border-radius: 8px;
+}
+
+.content {
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 4px 4px 4px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.banner p {
+  flex: 1;
+  margin: 8px 0;
+}
+
+p.banner {
+  padding: 12px 16px;
+}
+
+.banner-error {
+  color: var(--destructive);
+}
+
+/* Liste des morceaux : sections par artiste, style iOS « inset grouped » */
+.section-title {
+  margin: 20px 12px 6px;
+  color: var(--secondary);
+  font-size: 0.8125rem; /* 13 px */
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+.songs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.songs li + li {
+  border-top: 0.5px solid var(--separator);
+}
+
+.song {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.song:focus-visible {
+  outline-offset: -3px; /* le groupe arrondi coupe ce qui dépasse */
+}
+
+.song[aria-current] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Contraste AA du sous-titre sur le fond teinté (le gris par défaut y tombe à 3,7:1 en clair) */
+@media (prefers-color-scheme: light) {
+  .song[aria-current] .secondary {
+    color: #545458;
+  }
+}
+
+.song-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.song-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check {
+  color: var(--accent);
+  font-weight: 600;
+  padding-left: 12px;
+}
+
+.footer {
+  margin-top: 16px;
+  text-align: center;
+}
+
+/* Écran vide et import en cours */
+.empty,
+.progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 15vh;
+  text-align: center;
+}
+
+.empty h2,
+.progress h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.empty p,
+.progress p {
+  margin: 0;
+  max-width: 34em;
+}
+
+.tree {
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.progress progress {
+  width: 100%;
+  max-width: 420px;
+  accent-color: var(--accent);
+}
+
+/* Confirmation « Tout effacer » */
+.confirm {
+  max-width: min(360px, calc(100vw - 40px));
+  padding: 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: center;
+}
+
+.confirm::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.confirm h2 {
+  margin: 0 0 8px;
+  font-size: 1.0625rem;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.confirm-actions .filled-button {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

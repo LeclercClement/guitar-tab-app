@@ -1,0 +1,145 @@
+// Logique pure de la bibliothèque : regroupement des fichiers importés, comparaison pour le réimport, textes.
+
+export interface StoredFile {
+  name: string
+  size: number
+  lastModified: number
+  type: string
+}
+
+export interface Song {
+  id: string // « Artiste/Morceau », ou « Morceau » sans artiste
+  artist: string // '' : sans artiste
+  name: string
+  files: StoredFile[] // tablatures triées, puis la vidéo
+  youtubeUrl?: string
+  importedAt: number
+}
+
+export interface SongGroup {
+  id: string
+  artist: string
+  name: string
+  tabs: File[]
+  video?: File
+  youtube?: File
+}
+
+type FileKind = 'pdf' | 'gp' | 'video'
+
+const kinds: Record<string, FileKind> = {
+  pdf: 'pdf',
+  gp: 'gp',
+  gpx: 'gp',
+  gp3: 'gp',
+  gp4: 'gp',
+  gp5: 'gp',
+  mp4: 'video',
+  mov: 'video',
+  m4v: 'video',
+  webm: 'video',
+}
+
+export function fileKind(name: string): FileKind | undefined {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? kinds[name.slice(dot + 1).toLowerCase()] : undefined
+}
+
+export const byName = (a: string, b: string) => a.localeCompare(b, 'fr', { numeric: true })
+
+// Artistes dans l'ordre français, « Sans artiste » à la fin ; morceaux triés dans chaque artiste.
+export const bySong = (a: Pick<Song, 'artist' | 'name'>, b: Pick<Song, 'artist' | 'name'>) =>
+  Number(!a.artist) - Number(!b.artist) || byName(a.artist, b.artist) || byName(a.name, b.name)
+
+// Chemins attendus : « Guitare/<Artiste>/<Morceau>/<fichier> », ou « Guitare/<Morceau>/<fichier> » sans artiste.
+// Un morceau est le dossier parent direct d'un fichier reconnu. Les fichiers à la racine, les dossiers
+// plus profonds et tout ce qui est caché (nom commençant par « . ») sont ignorés, ainsi qu'un fichier posé
+// directement dans un dossier artiste (« Guitare/Eagles/discographie.pdf ») : ce n'est pas un morceau.
+export function groupFiles(files: File[]): SongGroup[] {
+  const paths = files
+    .map((file) => ({ file, parts: file.webkitRelativePath.normalize('NFC').split('/') }))
+    .filter(({ parts }) => parts.length >= 3 && parts.length <= 4 && !parts.some((p) => p.startsWith('.')))
+  const artists = new Set(paths.filter(({ parts }) => parts.length === 4).map(({ parts }) => parts[1]))
+  const groups = new Map<string, SongGroup>()
+  for (const { file, parts } of paths) {
+    if (parts.length === 3 && artists.has(parts[1])) continue
+    const kind = fileKind(file.name)
+    const youtube = file.name.toLowerCase() === 'youtube.txt'
+    if (!kind && !youtube) continue
+    const [artist, name] = parts.length === 4 ? parts.slice(1, 3) : ['', parts[1]]
+    const id = parts.slice(1, -1).join('/')
+    let group = groups.get(id)
+    if (!group) groups.set(id, (group = { id, artist, name, tabs: [] }))
+    if (kind === 'video') {
+      if (!group.video || byName(file.name, group.video.name) < 0) group.video = file
+    } else if (kind) {
+      group.tabs.push(file)
+    } else {
+      group.youtube = file
+    }
+  }
+  for (const group of groups.values()) group.tabs.sort((a, b) => byName(a.name, b.name))
+  return [...groups.values()].sort(bySong)
+}
+
+export function parseYoutubeUrl(text: string): string | undefined {
+  return text.match(/https?:\/\/\S+/)?.[0]
+}
+
+export function toStoredFile(file: File): StoredFile {
+  return { name: file.name, size: file.size, lastModified: file.lastModified, type: file.type }
+}
+
+// Un fichier est recopié s'il est nouveau ou si sa taille ou sa date ont changé.
+export function needsCopy(old: StoredFile | undefined, file: StoredFile): boolean {
+  return !old || old.size !== file.size || old.lastModified !== file.lastModified
+}
+
+export function sameContent(old: Song, files: StoredFile[], youtubeUrl: string | undefined): boolean {
+  return (
+    old.youtubeUrl === youtubeUrl &&
+    old.files.length === files.length &&
+    files.every((f, i) => old.files[i].name === f.name && !needsCopy(old.files[i], f))
+  )
+}
+
+// Ce qu'un import doit faire pour un morceau : fichiers à copier, fichiers retirés du dossier à supprimer.
+export function planImport(group: SongGroup, old: Song | undefined, youtubeUrl: string | undefined) {
+  const all = group.video ? [...group.tabs, group.video] : group.tabs
+  const unchanged = !!old && sameContent(old, all.map(toStoredFile), youtubeUrl)
+  const toCopy = all.filter((f) => needsCopy(old?.files.find((o) => o.name === f.name), toStoredFile(f)))
+  const stale = old?.files.filter((o) => !all.some((f) => f.name === o.name)).map((o) => o.name) ?? []
+  return { all, unchanged, toCopy, stale }
+}
+
+export function describeSong(song: Song): string {
+  const count = (kind: FileKind) => song.files.filter((f) => fileKind(f.name) === kind).length
+  const parts = [
+    count('gp') && `${count('gp')} Guitar Pro`,
+    count('pdf') && `${count('pdf')} PDF`,
+    count('video') && 'Vidéo',
+    song.youtubeUrl && 'YouTube',
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'Aucune tablature ni vidéo'
+}
+
+export const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
+
+const sizeUnits = ['octets', 'Ko', 'Mo', 'Go', 'To']
+
+export function formatBytes(bytes: number): string {
+  let i = 0
+  while (bytes >= 1000 && i < sizeUnits.length - 1) {
+    bytes /= 1000
+    i++
+  }
+  return `${new Intl.NumberFormat('fr', { maximumFractionDigits: i < 2 ? 0 : 1 }).format(bytes)} ${sizeUnits[i]}`
+}
+
+export function importSummary(added: number, updated: number, cancelled: boolean): string {
+  if (cancelled) return `Import annulé. ${plural(added + updated, 'morceau importé', 'morceaux importés')}.`
+  if (!added && !updated) return 'Aucun changement.'
+  if (!added) return `${plural(updated, 'morceau mis à jour', 'morceaux mis à jour')}.`
+  const text = plural(added, 'morceau ajouté', 'morceaux ajoutés')
+  return updated ? `${text}, ${updated} mis à jour.` : `${text}.`
+}

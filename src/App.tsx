@@ -1,9 +1,388 @@
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import './App.css'
+import {
+  bySong,
+  describeSong,
+  formatBytes,
+  groupFiles,
+  importSummary,
+  parseYoutubeUrl,
+  planImport,
+  plural,
+  toStoredFile,
+  type Song,
+} from './library.ts'
+import { clearAll, copyFile, loadSongs, removeFiles, saveSong } from './storage.ts'
+
+const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
+const selectedKey = 'selectedSong'
+const installDismissedKey = 'installHintDismissed'
+
+const texts = {
+  noSongs: 'Aucun morceau trouvé dans ce dossier. Choisissez le dossier Guitare, organisé en Artiste/Morceau.',
+  noSpace: 'Espace insuffisant sur cet appareil. Libérez de la place ou exportez les vidéos en 720p, puis réimportez.',
+  noFolderPicker: 'Ce navigateur ne permet pas de choisir un dossier. Mettez à jour l’iPad vers iPadOS 18.4 ou plus récent.',
+  installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
+  installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
+}
+
+interface Progress {
+  doneFiles: number
+  totalFiles: number
+  doneBytes: number
+  totalBytes: number
+  current: string
+  cancelling?: boolean
+}
+
+const sortSongs = (songs: Song[]) => songs.sort(bySong)
+
+const isStandalone = () =>
+  window.matchMedia?.('(display-mode: standalone)').matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true
+
 function App() {
+  const [songs, setSongs] = useState<Song[] | null>(null)
+  const [selectedId, setSelectedId] = useState(() => localStorage.getItem(selectedKey))
+  const [progress, setProgress] = useState<Progress | null>(null)
+  const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null)
+  const [installHint, setInstallHint] = useState(false)
+  const [usage, setUsage] = useState<number>()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const selectedRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef(false)
+
+  const refreshUsage = () => navigator.storage?.estimate?.().then((e) => setUsage(e.usage), () => {})
+
+  // Sur Safari, le stockage n'est vraiment persistant qu'une fois l'appli installée.
+  async function checkPersistence() {
+    const persisted = await navigator.storage?.persist?.().catch(() => false)
+    if (!isStandalone() && !localStorage.getItem(installDismissedKey)) setInstallHint(!persisted)
+  }
+
+  async function reloadSongs() {
+    const loaded = sortSongs(await loadSongs())
+    setSongs(loaded)
+    refreshUsage()
+    if (loaded.length) checkPersistence()
+  }
+
+  useEffect(() => {
+    inputRef.current?.setAttribute('webkitdirectory', '')
+    // oxlint-disable-next-line react/set-state-in-effect -- chargement asynchrone depuis IndexedDB, au lancement seulement
+    reloadSongs().catch(() => setSongs([]))
+  }, [])
+
+  // Au lancement, la liste défile jusqu'au morceau retenu.
+  const loaded = songs !== null
+  useEffect(() => selectedRef.current?.scrollIntoView?.({ block: 'nearest' }), [loaded])
+
+  const importing = progress !== null
+
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && canPickFolder) {
+        event.preventDefault()
+        inputRef.current?.click()
+      } else if (event.key === 'Escape' && importing) {
+        cancelImport()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [importing])
+
+  function cancelImport() {
+    cancelRef.current = true
+    setProgress((p) => p && { ...p, cancelling: true })
+  }
+
+  function onFilesChosen(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = '' // permet de rechoisir le même dossier
+    if (files.length) runImport(files)
+  }
+
+  async function runImport(files: File[]) {
+    const groups = groupFiles(files)
+    if (!groups.length) return setNotice({ text: texts.noSongs, alert: true })
+    setNotice(null)
+    const known = new Map(songs?.map((s) => [s.id, s]))
+    const failed: string[] = []
+
+    // Ce qui a changé depuis le dernier import, et les fichiers à recopier.
+    const plans = []
+    for (const group of groups) {
+      const old = known.get(group.id)
+      let youtubeUrl: string | undefined
+      if (group.youtube) {
+        try {
+          youtubeUrl = parseYoutubeUrl(await group.youtube.text())
+        } catch {
+          youtubeUrl = old?.youtubeUrl
+          failed.push(`${group.id}/${group.youtube.name}`)
+        }
+      }
+      const plan = planImport(group, old, youtubeUrl)
+      if (!plan.unchanged) plans.push({ group, old, youtubeUrl, ...plan })
+    }
+
+    const totalFiles = plans.reduce((n, p) => n + p.toCopy.length, 0)
+    const totalBytes = plans.reduce((n, p) => n + p.toCopy.reduce((b, f) => b + f.size, 0), 0)
+    let doneFiles = 0
+    let doneBytes = 0
+    let added = 0
+    let updated = 0
+    cancelRef.current = false
+    setProgress({ doneFiles, totalFiles, doneBytes, totalBytes, current: '' })
+
+    let noSpace = false
+    try {
+      // Un morceau n'est enregistré qu'une fois tous ses fichiers copiés : Annuler garde les morceaux complets.
+      songs: for (const { group, old, all, youtubeUrl, toCopy, stale } of plans) {
+        const failedHere = new Set<File>() // supprimés par le Worker en cas d'échec
+        const pending = new Set(toCopy)
+        for (const file of toCopy) {
+          if (cancelRef.current) break songs
+          const update = (written: number) =>
+            setProgress((p) => p && { ...p, doneFiles, doneBytes: doneBytes + written, current: group.id })
+          update(0)
+          try {
+            await copyFile(group, file, update)
+          } catch (error) {
+            failedHere.add(file)
+            if ((error as DOMException).name === 'QuotaExceededError') {
+              noSpace = true
+              break
+            }
+            failed.push(`${group.id}/${file.name}`)
+          } finally {
+            pending.delete(file)
+          }
+          doneFiles++
+          doneBytes += file.size
+          update(0)
+        }
+        if (stale.length) await removeFiles(group, stale)
+        // Les métadonnées ne décrivent que ce qui est réellement dans l'OPFS : un fichier non tenté garde son ancienne version.
+        const files = all.flatMap((f) =>
+          failedHere.has(f) ? [] : pending.has(f) ? (old?.files.filter((o) => o.name === f.name) ?? []) : [toStoredFile(f)],
+        )
+        await saveSong({ id: group.id, artist: group.artist, name: group.name, files, youtubeUrl, importedAt: Date.now() })
+        if (old) updated++
+        else added++
+        if (noSpace) break
+      }
+      if (noSpace) {
+        setNotice({ text: texts.noSpace, alert: true })
+      } else {
+        let text = importSummary(added, updated, cancelRef.current)
+        if (failed.length) text += ` Fichiers illisibles, non importés : ${failed.join(', ')}.`
+        setNotice({ text })
+      }
+    } catch (error) {
+      setNotice({ text: `L’import a échoué : ${(error as Error).message}`, alert: true })
+    } finally {
+      setProgress(null)
+      await reloadSongs().catch(() => {})
+    }
+  }
+
+  function choose(song: Song) {
+    setSelectedId(song.id)
+    localStorage.setItem(selectedKey, song.id)
+    if (!notice?.alert) setNotice(null)
+  }
+
+  // Flèches haut et bas pour passer d'une ligne à l'autre.
+  function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const buttons = [...event.currentTarget.querySelectorAll('button')]
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = buttons[index + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : NaN)]
+    if (index < 0 || !next) return
+    event.preventDefault()
+    next.focus()
+  }
+
+  async function confirmClear() {
+    dialogRef.current?.close()
+    try {
+      await clearAll()
+      localStorage.removeItem(selectedKey)
+      setSelectedId(null)
+      setNotice(null)
+    } catch (error) {
+      setNotice({ text: `L’effacement a échoué : ${(error as Error).message}`, alert: true })
+    }
+    await reloadSongs().catch(() => {})
+  }
+
+  function dismissInstallHint() {
+    localStorage.setItem(installDismissedKey, '1')
+    setInstallHint(false)
+  }
+
+  const hasSongs = !!songs?.length
+  // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
+  const sections: { artist: string; songs: Song[] }[] = []
+  for (const song of songs ?? []) {
+    if (sections.at(-1)?.artist !== song.artist) sections.push({ artist: song.artist, songs: [] })
+    sections.at(-1)!.songs.push(song)
+  }
+
   return (
-    <main>
-      <h1>GuitarTabApp</h1>
-      <p>L’application est en construction.</p>
-    </main>
+    <div className="app">
+      <header className="bar">
+        <div className="column bar-content">
+          <h1>Morceaux</h1>
+          {hasSongs && (
+            <>
+              {canPickFolder && (
+                <button className="text-button" disabled={importing} onClick={() => inputRef.current?.click()}>
+                  Réimporter
+                </button>
+              )}
+              <button className="icon-button" popoverTarget="menu" aria-label="Plus d’options" disabled={importing}>
+                ⋯
+              </button>
+              <div id="menu" popover="auto" ref={menuRef} className="menu">
+                <button
+                  className="menu-item destructive-text"
+                  onClick={() => {
+                    menuRef.current?.hidePopover()
+                    dialogRef.current?.showModal()
+                  }}
+                >
+                  Tout effacer…
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </header>
+
+      <input type="file" multiple hidden ref={inputRef} onChange={onFilesChosen} />
+
+      <main className="column content">
+        <div role="status">
+          {notice && !notice.alert && (
+            <div className="banner">
+              <p>{notice.text}</p>
+              <button className="icon-button" aria-label="Fermer" onClick={() => setNotice(null)}>
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+        <div role="alert">
+          {notice?.alert && (
+            <div className="banner banner-error">
+              <p>{notice.text}</p>
+              <button className="icon-button" aria-label="Fermer" onClick={() => setNotice(null)}>
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+        {installHint && !importing && (
+          <div className="banner">
+            <p>{navigator.maxTouchPoints > 1 ? texts.installIpad : texts.installMac}</p>
+            <button className="icon-button" aria-label="Fermer" onClick={dismissInstallHint}>
+              ×
+            </button>
+          </div>
+        )}
+
+        {progress ? (
+          <section className="progress" aria-labelledby="progress-title">
+            <h2 id="progress-title">Import en cours…</h2>
+            <progress max={progress.totalBytes || 1} value={progress.doneBytes} aria-labelledby="progress-title" />
+            <p>
+              {plural(progress.doneFiles, 'fichier', 'fichiers')} sur {progress.totalFiles} ·{' '}
+              {formatBytes(progress.doneBytes)} sur {formatBytes(progress.totalBytes)}
+            </p>
+            <p className="secondary">{progress.current}</p>
+            <button className="text-button" onClick={cancelImport} disabled={progress.cancelling}>
+              Annuler
+            </button>
+          </section>
+        ) : songs === null ? null : hasSongs ? (
+          <>
+            <div onKeyDown={onListKeyDown}>
+              {sections.map((section, index) => (
+                <section key={section.artist} className="section">
+                  <h2 id={`artist-${index}`} className="section-title">
+                    {section.artist || 'Sans artiste'}
+                  </h2>
+                  <ul className="songs" role="list" aria-labelledby={`artist-${index}`}>
+                    {section.songs.map((song) => {
+                      const selected = song.id === selectedId
+                      return (
+                        <li key={song.id}>
+                          <button
+                            className="song"
+                            aria-current={selected || undefined}
+                            ref={selected ? selectedRef : undefined}
+                            onClick={() => choose(song)}
+                          >
+                            <span className="song-text">
+                              <span className="song-name">{song.name}</span>
+                              <span className="secondary">{describeSong(song)}</span>
+                            </span>
+                            {selected && (
+                              <span className="check" aria-hidden="true">
+                                ✓
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+            <footer className="secondary footer">
+              {plural(songs.length, 'morceau', 'morceaux')}
+              {usage !== undefined && ` · ${formatBytes(usage)} utilisés`}
+            </footer>
+          </>
+        ) : (
+          <section className="empty">
+            <h2>Aucun morceau pour l’instant</h2>
+            <p className="secondary">
+              Dans iCloud Drive, créez un dossier Guitare, puis un dossier par artiste et un sous-dossier par
+              morceau : tablatures (PDF, Guitar Pro), une vidéo ou un fichier youtube.txt.
+            </p>
+            {canPickFolder ? (
+              <button className="filled-button" onClick={() => inputRef.current?.click()}>
+                Importer le dossier Guitare
+              </button>
+            ) : (
+              <p className="banner banner-error">{texts.noFolderPicker}</p>
+            )}
+            <pre className="tree" aria-label="Exemple d’organisation">
+              {'Guitare/\n  Eagles/\n    Hotel California/\n      Hotel California.gp\n      Hotel California - solo.pdf\n      Hotel California.mp4\n      youtube.txt'}
+            </pre>
+          </section>
+        )}
+      </main>
+
+      <dialog ref={dialogRef} aria-labelledby="clear-title" className="confirm">
+        <h2 id="clear-title">Effacer tous les morceaux ?</h2>
+        <p className="secondary">Les fichiers restent dans iCloud Drive.</p>
+        <div className="confirm-actions">
+          <button className="text-button" onClick={() => dialogRef.current?.close()}>
+            Annuler
+          </button>
+          <button className="filled-button destructive" onClick={confirmClear}>
+            Tout effacer
+          </button>
+        </div>
+      </dialog>
+    </div>
   )
 }
 

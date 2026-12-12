@@ -1,0 +1,64 @@
+// Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
+import type { Song } from './library.ts'
+
+let database: Promise<IDBDatabase> | undefined
+
+function openDatabase() {
+  return (database ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('guitartabapp', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('songs', { keyPath: 'id' })
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  }))
+}
+
+// Résout quand la transaction est validée (écriture durable), pas seulement quand la requête aboutit.
+async function songsStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
+  const transaction = (await openDatabase()).transaction('songs', mode)
+  const request = action(transaction.objectStore('songs'))
+  return new Promise<T>((resolve, reject) => {
+    transaction.oncomplete = () => resolve(request.result)
+    transaction.onerror = transaction.onabort = () => reject(transaction.error)
+  })
+}
+
+export const loadSongs = () => songsStore('readonly', (store) => store.getAll() as IDBRequest<Song[]>)
+export const saveSong = (song: Song) => songsStore('readwrite', (store) => store.put(song))
+
+type SongPath = Pick<Song, 'artist' | 'name'>
+
+// Un répertoire OPFS par artiste, puis un par morceau. Les noms viennent du système de fichiers ;
+// « .sans-artiste » ne peut pas être un vrai artiste, car groupFiles ignore les dossiers cachés.
+const songDirs = (song: SongPath) => [song.artist || '.sans-artiste', song.name]
+
+let worker: Worker | undefined
+
+// Copie un fichier dans le répertoire du morceau ; onProgress reçoit les octets déjà écrits.
+// En cas d'échec, l'erreur a le nom de l'erreur d'origine (ex. « QuotaExceededError »).
+export function copyFile(song: SongPath, file: File, onProgress: (written: number) => void) {
+  worker ??= new Worker(new URL('./opfsWorker.ts', import.meta.url), { type: 'module' })
+  const current = worker
+  return new Promise<void>((resolve, reject) => {
+    current.onmessage = ({ data }) => {
+      if (data.error) reject(new DOMException(data.error, data.error))
+      else if (data.done) resolve()
+      else onProgress(data.written)
+    }
+    current.onerror = (event) => reject(new DOMException(event.message, 'Error'))
+    current.postMessage({ dirs: songDirs(song), file })
+  })
+}
+
+export async function removeFiles(song: SongPath, names: string[]) {
+  const [artist, name] = songDirs(song)
+  const folder = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(artist)).getDirectoryHandle(name)
+  for (const name of names) await folder.removeEntry(name).catch(() => {})
+}
+
+export async function clearAll() {
+  const root = await navigator.storage.getDirectory()
+  const names = []
+  for await (const name of root.keys()) names.push(name) // supprimer pendant l'itération en sauterait
+  for (const name of names) await root.removeEntry(name, { recursive: true })
+  await songsStore('readwrite', (store) => store.clear())
+}
