@@ -25,6 +25,7 @@ export interface Song {
   metronome?: MetronomeSettings
   status?: 'learning' | 'done' | 'later' // absent : À travailler
   playedAt?: number // dernière lecture cochée à la main (ms) ; absent : jamais rejoué
+  box?: number // répétition espacée : boîte 0 à 4 (intervalle de reprise) ; absent : jamais noté
   statusAt?: number // dernier changement d'état (ms) ; absent pour les états donnés avant le tableau de bord
   practice?: Record<string, number> // journal de jeu : secondes jouées par jour local (« 2026-12-13 »)
 }
@@ -132,7 +133,7 @@ export function importedSong(group: SongGroup, old: Partial<Song> | undefined, f
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status, playedAt: old?.playedAt, statusAt: old?.statusAt, practice: old?.practice }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status, playedAt: old?.playedAt, box: old?.box, statusAt: old?.statusAt, practice: old?.practice }
 }
 
 // État de travail : le rond de la liste passe à l'état suivant à chaque toucher.
@@ -287,7 +288,17 @@ export function placeBubble(card: Box, width: number, height: number, gap: numbe
   }
 }
 
-// Plan de travail « À rejouer » : trois morceaux terminés, les moins récemment rejoués d'abord.
+// Répétition espacée (fiche maitrise) : « maîtrisé » monte d'une boîte, « à revoir » retombe en boîte 0.
+const boxDays = [3, 7, 14, 30, 60]
+const boxLabels = ['3 jours', '1 semaine', '2 semaines', '1 mois', '2 mois']
+const boxOf = (song: Song) => (typeof song.box === 'number' && boxDays[song.box] ? song.box : 1) // déjà rejoué sans note : 1 semaine
+export const nextBox = (box: number | undefined, again: boolean) => (again ? 0 : Math.min((box ?? 0) + 1, boxDays.length - 1))
+// Temps écoulé depuis la lecture ÷ intervalle de la boîte : 1 ou plus, l'échéance est passée.
+export const lateness = (song: Song, now: number) =>
+  song.playedAt === undefined ? Infinity : (now - song.playedAt) / (boxDays[boxOf(song)] * 86_400_000)
+export const dueLabel = (song: Song) => `Revient dans ${boxLabels[boxOf(song)]}`
+
+// Plan de travail « À rejouer » : trois morceaux terminés, les plus en retard sur leur échéance d'abord.
 export interface ReplayPlan {
   ids: string[]
   drawnAt: number // une ligne est cochée si playedAt >= drawnAt
@@ -296,8 +307,11 @@ export interface ReplayPlan {
 
 export const replaySize = 3
 
-export const replayOrder = (songs: Song[]) =>
-  songs.filter((s) => s.status === 'done').sort((a, b) => (a.playedAt ?? -1) - (b.playedAt ?? -1) || bySong(a, b))
+// Jamais rejoués d'abord (ordre de la bibliothèque), puis le retard relatif décroissant.
+export function replayOrder(songs: Song[], now = Date.now()) {
+  const late = (s: Song) => lateness(s, now)
+  return songs.filter((s) => s.status === 'done').sort((a, b) => (late(a) === late(b) ? 0 : late(b) - late(a)) || bySong(a, b))
+}
 
 // Plan lu depuis localStorage ou la synchro : null s'il n'a pas la bonne forme.
 export function readReplayPlan(value: unknown): ReplayPlan | null {
@@ -306,7 +320,7 @@ export function readReplayPlan(value: unknown): ReplayPlan | null {
 }
 
 export const drawReplay = (songs: Song[], now: number): ReplayPlan => ({
-  ids: replayOrder(songs).slice(0, replaySize).map((s) => s.id),
+  ids: replayOrder(songs, now).slice(0, replaySize).map((s) => s.id),
   drawnAt: now,
   skipped: [],
 })

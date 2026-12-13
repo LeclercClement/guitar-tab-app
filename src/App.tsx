@@ -4,7 +4,9 @@ import {
   bySong,
   describeSong,
   drawReplay,
+  dueLabel,
   isReplayed,
+  nextBox,
   playedLabel,
   replaceInPlan,
   replayList,
@@ -30,9 +32,9 @@ import {
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
+import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setAgain, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
-import SongView from './SongView.tsx'
+import SongView, { AgainIcon } from './SongView.tsx'
 import GuitarsView, { GuitarIcon } from './Guitars.tsx'
 import Dashboard, { ChartIcon } from './Dashboard.tsx'
 import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
@@ -512,14 +514,20 @@ function App() {
     }
   }
 
-  async function togglePlayed(song: Song, played: boolean) {
-    const previous = song.playedAt
-    const apply = (value: number | undefined) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, playedAt: value } : s)))
-    apply(played ? Date.now() : undefined) // remplacée par la vraie date dès l'enregistrement
-    const allDone = played && replay.every((s) => s.id === song.id || isReplayed(s, plan!))
-    setAnnounce(played ? `${song.name} : joué aujourd’hui.${allDone ? ` ${doneText(replay.length)}` : ''}` : `${song.name} : date précédente remise.`)
+  // Case « Joué » (played) ou « À revoir » (again) d'une ligne : affichée tout de suite, enregistrée ensuite.
+  async function togglePlayed(song: Song, played: boolean, again?: boolean) {
+    const previous = { playedAt: song.playedAt, box: song.box }
+    const apply = (value: Pick<Song, 'playedAt' | 'box'>) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, ...value } : s)))
+    apply(again === undefined ? { playedAt: played ? Date.now() : undefined, box: played ? nextBox(song.box, false) : undefined } : { box: again ? 0 : nextBox(undefined, false) }) // remplacé par les vraies valeurs dès l'enregistrement
+    const allDone = again === undefined && played && replay.every((s) => s.id === song.id || isReplayed(s, plan!))
     try {
-      apply(await setPlayed(song, played))
+      const saved = await (again === undefined ? setPlayed(song, played) : setAgain(song, again))
+      apply(saved)
+      setAnnounce(
+        played
+          ? `${song.name} : ${again ? 'à revoir' : 'joué'}, ${dueLabel({ ...song, ...saved }).toLowerCase()}.${allDone ? ` ${doneText(replay.length)}` : ''}`
+          : `${song.name} : date précédente remise.`,
+      )
     } catch {
       apply(previous)
       setNotice({ text: texts.playedError, alert: true })
@@ -930,14 +938,21 @@ function App() {
                         <button className="replay-open" onClick={() => open(song)}>
                           <span className="replay-name">{song.name}</span>
                           <span className="replay-detail">
-                            {song.artist || 'Sans artiste'} · {playedLabel(song.playedAt, now)}
+                            {song.artist || 'Sans artiste'} · {played ? dueLabel(song) : playedLabel(song.playedAt, now)}
                           </span>
                         </button>
-                        {canReplace && (
-                          <button className="text-button replay-other" disabled={played} aria-label={`Autre morceau à la place de ${song.name}`} title="Autre morceau" onClick={() => replaceReplay(index)}>
-                            <SwapIcon />
-                            <span className="replay-other-label">Autre morceau</span>
+                        {played ? (
+                          <button className="text-button replay-other" aria-pressed={song.box === 0} aria-label={`À revoir : ${song.name}`} title="À revoir" onClick={() => togglePlayed(song, true, song.box !== 0)}>
+                            <AgainIcon />
+                            <span className="replay-other-label">À revoir</span>
                           </button>
+                        ) : (
+                          canReplace && (
+                            <button className="text-button replay-other" aria-label={`Autre morceau à la place de ${song.name}`} title="Autre morceau" onClick={() => replaceReplay(index)}>
+                              <SwapIcon />
+                              <span className="replay-other-label">Autre morceau</span>
+                            </button>
+                          )
                         )}
                       </li>
                     )

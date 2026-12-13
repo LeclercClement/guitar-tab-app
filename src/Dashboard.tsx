@@ -281,7 +281,7 @@ export default function Dashboard({ songs, onBack, onOpen, onFilter, onArtist, b
                 </h2>
                 <div className="guitar-panel">
                   <p className="refresh-caption">
-                    {refresh.length > 1 ? `${refresh.length} morceaux terminés pas rejoués` : '1 morceau terminé pas rejoué'} depuis plus de 2 mois.
+                    {refresh.length > 1 ? `${refresh.length} morceaux terminés à reprendre` : '1 morceau terminé à reprendre'} : leur échéance est passée.
                   </p>
                   <ul className="dash-list" role="list">
                     {refresh.slice(0, 3).map((song) => (

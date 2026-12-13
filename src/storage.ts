@@ -1,5 +1,5 @@
 // Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
-import { readReplayPlan, type ReplayPlan, type Song } from './library.ts'
+import { nextBox, readReplayPlan, type ReplayPlan, type Song } from './library.ts'
 import type { Guitar } from './guitars.ts'
 
 let database: Promise<IDBDatabase> | undefined
@@ -143,23 +143,44 @@ export function saveReplayPlan(plan: ReplayPlan, mark = true) {
   onLocalChange?.(unsavedPlanKey, '')
 }
 
-// Seule écriture de playedAt : une case cochée (maintenant) ou décochée (date précédente remise, ou champ retiré).
-export async function setPlayed(song: Song, played: boolean, update = updateSong) {
-  const previous: Record<string, number | null> = readJson(previousKey) ?? {}
-  const before = song.playedAt ?? null
-  const playedAt = played ? Date.now() : (previous[song.id] ?? undefined)
-  const saved = { ...previous }
-  // Écrit avant l'enregistrement : cocher puis décocher vite retrouve la date précédente.
-  if (played) previous[song.id] = before
-  else delete previous[song.id]
+// Seules écritures de playedAt et box : une case cochée (maintenant, boîte suivante), décochée (valeurs d'avant
+// remises, ou champs retirés), ou « À revoir » basculé sur une case cochée.
+type Played = Pick<Song, 'playedAt' | 'box'>
+type Previous = { at: number | null; box: number | null }
+const readPrevious = (): Record<string, Previous | number | null> => readJson(previousKey) ?? {}
+// Entrée d'avant la répétition espacée : la date seule.
+const previousOf = (entry: Previous | number | null, song: Song): Previous =>
+  entry !== null && typeof entry === 'object' ? entry : { at: entry, box: song.box ?? null }
+
+async function writePlayed(song: Song, played: Played, previous: Record<string, Previous | number | null>, update: typeof updateSong) {
+  const saved = readPrevious()
+  // Écrit avant l'enregistrement : cocher puis décocher vite retrouve les valeurs d'avant.
   writeJson(previousKey, previous)
   try {
-    await update(song, () => ({ playedAt }))
+    await update(song, () => played)
   } catch (error) {
     writeJson(previousKey, saved)
     throw error
   }
-  return playedAt
+  return played
+}
+
+export function setPlayed(song: Song, played: boolean, update = updateSong) {
+  const previous = readPrevious()
+  if (played) {
+    previous[song.id] = { at: song.playedAt ?? null, box: song.box ?? null }
+    return writePlayed(song, { playedAt: Date.now(), box: nextBox(song.box, false) }, previous, update)
+  }
+  const before = song.id in previous ? previousOf(previous[song.id], song) : { at: null, box: null }
+  delete previous[song.id]
+  return writePlayed(song, { playedAt: before.at ?? undefined, box: before.box ?? undefined }, previous, update)
+}
+
+// « À revoir » sur une case cochée : boîte 0, ou de nouveau la boîte suivant celle d'avant.
+export function setAgain(song: Song, again: boolean, update = updateSong) {
+  const previous = readPrevious()
+  const before = song.id in previous ? previousOf(previous[song.id], song) : { at: null, box: null }
+  return writePlayed(song, { playedAt: song.playedAt, box: nextBox(before.box ?? undefined, again) }, previous, update)
 }
 
 type SongPath = Pick<Song, 'artist' | 'name'>

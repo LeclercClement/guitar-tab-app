@@ -75,9 +75,9 @@ test('doneByMonth : 12 mois glissants, Terminés sans date exclus', () => {
   expect(months.reduce((n, m) => n + m.count, 0)).toBe(2)
 })
 
-test('toRefresh : Terminés jamais rejoués puis les plus anciens, au-delà de 2 mois', () => {
+test('toRefresh : Terminés jamais rejoués puis ceux dont l’échéance est passée', () => {
   const now = at('2026-12-13')
-  const songs = [song('A/a', { status: 'done', playedAt: at('2026-12-01') }), song('A/b', { status: 'done', playedAt: at('2026-06-01') }), song('A/c', { status: 'done' }), song('A/d', { playedAt: at('2026-01-01') })]
+  const songs = [song('A/a', { status: 'done', playedAt: at('2026-12-01'), box: 2 }), song('A/b', { status: 'done', playedAt: at('2026-06-01') }), song('A/c', { status: 'done' }), song('A/d', { playedAt: at('2026-01-01') })]
   expect(toRefresh(songs, now).map((s) => s.name)).toEqual(['c', 'b'])
 })
 

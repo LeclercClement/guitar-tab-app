@@ -1,9 +1,9 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
-import { clampSplit, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
+import { clampSplit, dueLabel, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
 import { placeOnTab, type Marker } from './player.ts'
 import type { PdfControl, PdfLink, PdfSettings } from './PdfViewer.tsx'
-import { readSongFile, setPlayed, updateSong } from './storage.ts'
+import { readSongFile, setAgain, setPlayed, updateSong } from './storage.ts'
 import Metronome from './Metronome.tsx'
 import { usePracticeLog } from './practice.ts'
 import { storedMetronome, type MetronomeSettings } from './metronome.ts'
@@ -199,6 +199,13 @@ function TabPane({ song, file, hasVideo, link, pdfControl }: { song: Song; file:
   )
 }
 
+// Flèche qui revient sur elle-même : « À revoir ».
+export const AgainIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5" />
+  </svg>
+)
+
 export default function SongView({ song, onBack }: { song: Song; onBack: () => void }) {
   usePracticeLog(song)
   const tabs = song.files.filter((f) => fileKind(f.name) !== 'video')
@@ -217,23 +224,26 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     updateSong(song, () => ({ metronome: value })).catch(() => {})
   }
   // Case « Joué » (morceaux terminés seulement) : cochée si la dernière lecture date d'aujourd'hui.
-  const [playedAt, setPlayedAt] = useState(song.playedAt)
+  // « À revoir » à côté, une fois cochée : la boîte de répétition espacée retombe à 0.
+  const [played, setPlayedState] = useState<Pick<Song, 'playedAt' | 'box'>>({ playedAt: song.playedAt, box: song.box })
   const [now] = useState(Date.now)
-  const playedToday = playedAt !== undefined && playedLabel(playedAt, now) === 'Joué aujourd’hui'
+  const playedToday = played.playedAt !== undefined && playedLabel(played.playedAt, now) === 'Joué aujourd’hui'
+  const again = playedToday && played.box === 0
   const [announce, setAnnounce] = useState('')
   const togglePlayed = useCallback(
-    async (played: boolean) => {
-      const previous = song.playedAt
-      setPlayedAt(played ? Date.now() : undefined)
-      setAnnounce(`${song.name} : ${played ? 'joué aujourd’hui' : 'date précédente remise'}.`)
+    async (check: boolean, revise?: boolean) => {
+      const previous = played // setPlayed et setAgain mettent aussi à jour `song`, le morceau de la liste
+      setPlayedState(revise === undefined ? { playedAt: check ? Date.now() : undefined, box: check ? previous.box : undefined } : { ...previous, box: revise ? 0 : 1 })
       try {
-        setPlayedAt(await setPlayed(song, played))
+        const saved = revise === undefined ? await setPlayed(song, check) : await setAgain(song, revise)
+        setPlayedState(saved)
+        setAnnounce(check ? `${song.name} : ${revise ? 'à revoir' : 'joué'}, ${dueLabel({ ...song, ...saved }).toLowerCase()}.` : `${song.name} : date précédente remise.`)
       } catch {
-        setPlayedAt(previous)
+        setPlayedState(previous)
         setAnnounce('La date de lecture n’a pas pu être enregistrée.')
       }
     },
-    [song],
+    [song, played],
   )
   const hasVideo = !!video || !!song.youtubeUrl
   const youtube = useMemo(() => (song.youtubeUrl ? parseYouTube(song.youtubeUrl) : undefined), [song.youtubeUrl])
@@ -316,6 +326,11 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
         togglePlayed(!playedToday)
         return
       }
+      if (playedToday && event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
+        event.preventDefault()
+        togglePlayed(true, !again)
+        return
+      }
       if ((event.metaKey && event.key === '[') || (event.key === 'Escape' && !fullscreen)) {
         event.preventDefault()
         onBack()
@@ -323,7 +338,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onBack, song, togglePlayed, playedToday])
+  }, [onBack, song, togglePlayed, playedToday, again])
 
   // Côte à côte ou l'une sous l'autre selon les proportions de la zone (Split View, fenêtre étroite).
   useEffect(() => {
@@ -400,6 +415,12 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
             </svg>
             <span className="played-label">Joué</span>
           </label>
+        )}
+        {song.status === 'done' && playedToday && (
+          <button className="played-toggle" aria-pressed={again} title="À revoir (R)" aria-keyshortcuts="R" onClick={() => togglePlayed(true, !again)}>
+            <AgainIcon />
+            <span className="played-label">À revoir</span>
+          </button>
         )}
         <p className="visually-hidden" aria-live="polite">
           {announce}

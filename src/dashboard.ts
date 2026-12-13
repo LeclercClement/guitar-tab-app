@@ -1,9 +1,7 @@
 // Calculs du tableau de bord « Ma pratique » (fiche tableau-de-bord). Fonctions pures.
 import { addDays, today } from './guitars.ts'
-import { byName, bySong, type Song } from './library.ts'
+import { byName, bySong, lateness, replayOrder, type Song } from './library.ts'
 import type { PracticeLog } from './practice.ts'
-
-const refreshDays = 60
 
 // Une valeur lue d'une sauvegarde peut être n'importe quoi : seuls les nombres positifs comptent.
 const entries = (log: PracticeLog | undefined) => Object.entries(log ?? {}).filter(([, s]) => typeof s === 'number' && s > 0)
@@ -95,13 +93,8 @@ export function doneByMonth(songs: Song[], day: string) {
   return months
 }
 
-// Terminés pas rejoués depuis plus de 2 mois : jamais rejoués d'abord, puis le plus ancien.
-export function toRefresh(songs: Song[], now: number) {
-  const limit = now - refreshDays * 86_400_000
-  return songs
-    .filter((s) => s.status === 'done' && (s.playedAt === undefined || s.playedAt < limit))
-    .sort((a, b) => (a.playedAt ?? -Infinity) - (b.playedAt ?? -Infinity) || bySong(a, b))
-}
+// Terminés dont l'échéance de reprise est passée, dans l'ordre de « À rejouer ».
+export const toRefresh = (songs: Song[], now: number) => replayOrder(songs, now).filter((s) => lateness(s, now) >= 1)
 
 // « 45 s », « 12 min », « 1 h 05 », « 12 h » (espaces insécables) ; « – » pour rien.
 export function practiceLabel(seconds: number) {

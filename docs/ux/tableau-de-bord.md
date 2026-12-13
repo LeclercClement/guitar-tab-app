@@ -20,7 +20,7 @@ Rien à saisir : tout se remplit seul.
 ### Ce qui existe déjà (utilisable tout de suite)
 
 - **États** des morceaux (À travailler, En cours, Terminé, Plus tard) : pourcentage terminé, répartition, classement des artistes.
-- **`playedAt`** (plan de travail) : morceaux terminés pas rejoués depuis longtemps.
+- **`playedAt`** (plan de travail) : morceaux terminés dont l'échéance de reprise est passée (fiche `maitrise.md`).
 - **Vitesse retenue** de chaque lecteur (`settings[fichier].speed`, vidéo, YouTube et Guitar Pro) : la « vitesse de travail » d'un morceau en cours.
 - **Repères** (`markers`) et **guitares** : petits chiffres d'appoint.
 
@@ -92,7 +92,7 @@ Terminés par mois                                               7. 12 barres ve
 
 À rafraîchir                                                    8. lien avec le plan de travail
 ┌──────────────────────────────────────────────────────────────┐
-│ 4 morceaux terminés pas rejoués depuis plus de 2 mois.        │
+│ 4 morceaux terminés à reprendre : leur échéance est passée.   │
 │ Blackbird · il y a 5 mois     Wonderwall · jamais rejoué  …   │
 └──────────────────────────────────────────────────────────────┘
 ```

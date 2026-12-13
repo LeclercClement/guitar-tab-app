@@ -2280,7 +2280,8 @@ a.icon-button {
 }
 
 .replay-check:has(:focus-visible),
-.played-toggle:has(:focus-visible) {
+.played-toggle:has(:focus-visible),
+.played-toggle:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--radius-m);
@@ -2340,7 +2341,9 @@ a.icon-button {
   transition: background-color 0.15s, color 0.15s;
 }
 
-.played-toggle:has(:checked) {
+.played-toggle:has(:checked),
+.played-toggle[aria-pressed='true'],
+.replay-other[aria-pressed='true'] {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }

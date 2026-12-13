@@ -2,7 +2,7 @@
 import { readReplayPlan, type ReplayPlan, type Song } from './library.ts'
 import { readGuitars, type Guitar } from './guitars.ts'
 
-export const backupFields = ['status', 'playedAt', 'markers', 'split', 'tab', 'settings', 'metronome', 'statusAt', 'practice'] as const
+export const backupFields = ['status', 'playedAt', 'box', 'markers', 'split', 'tab', 'settings', 'metronome', 'statusAt', 'practice'] as const
 export type SongSettings = Partial<Pick<Song, (typeof backupFields)[number]>>
 export type Backup = Record<string, SongSettings>
 

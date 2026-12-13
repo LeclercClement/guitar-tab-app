@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { drawReplay, importedSong, isReplayed, playedLabel, replaceInPlan, replayList, replayOrder, type ReplayPlan, type Song } from './library.ts'
+import { drawReplay, dueLabel, importedSong, lateness, nextBox, isReplayed, playedLabel, replaceInPlan, replayList, replayOrder, type ReplayPlan, type Song } from './library.ts'
 import { applyBackup, buildBackup, parseBackup } from './backup.ts'
 
 const song = (name: string, status?: Song['status'], playedAt?: number): Song => ({ id: name, artist: 'A', name, files: [], importedAt: 0, status, playedAt })
@@ -63,4 +63,39 @@ test('playedAt : sauvegardé, relu, appliqué et gardé au réimport', () => {
   expect(backup.A.playedAt).toBe(42)
   expect(applyBackup([song('A', 'done')], backup, [])[0].playedAt).toBe(42)
   expect(importedSong({ id: 'A', artist: 'A', name: 'A', tabs: [] }, a, [], undefined).playedAt).toBe(42)
+})
+
+test('nextBox : monte de 1 jusqu’à 4, retombe à 0 à revoir, part de 1 sans boîte', () => {
+  expect([undefined, 0, 1, 3, 4].map((b) => nextBox(b, false))).toEqual([1, 1, 2, 4, 4])
+  expect(nextBox(3, true)).toBe(0)
+})
+
+test('replayOrder : à retard relatif égal la bibliothèque, sinon le plus en retard sur son échéance', () => {
+  const day = 86_400_000
+  const now = 100 * day
+  const again = { ...song('Again', 'done', now - 4 * day), box: 0 } // 4/3
+  const mastered = { ...song('Mastered', 'done', now - 42 * day), box: 4 } // 42/60
+  const legacy = song('Legacy', 'done', now - 10 * day) // sans boîte : 10/7
+  const never = song('Never', 'done')
+  expect(ids(replayOrder([mastered, again, legacy, never], now))).toEqual(['Never', 'Legacy', 'Again', 'Mastered'])
+  expect(lateness(never, now)).toBe(Infinity)
+})
+
+test('dueLabel selon la boîte', () => {
+  expect([0, 1, 2, 3, 4, undefined].map((box) => dueLabel({ ...song('A', 'done', 1), box }))).toEqual([
+    'Revient dans 3 jours',
+    'Revient dans 1 semaine',
+    'Revient dans 2 semaines',
+    'Revient dans 1 mois',
+    'Revient dans 2 mois',
+    'Revient dans 1 semaine',
+  ])
+})
+
+test('box : sauvegardée, relue, appliquée et gardée au réimport', () => {
+  const a = { ...song('A', 'done', 42), box: 3 }
+  const backup = parseBackup(buildBackup([a])).songs
+  expect(backup.A.box).toBe(3)
+  expect(applyBackup([song('A', 'done')], backup, [])[0].box).toBe(3)
+  expect(importedSong({ id: 'A', artist: 'A', name: 'A', tabs: [] }, a, [], undefined).box).toBe(3)
 })

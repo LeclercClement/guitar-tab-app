@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadReplayPlan, loadSongs, removeSong, saveSong, setPlayed, updateSong } from './storage.ts'
+import { loadReplayPlan, loadSongs, removeSong, saveSong, setAgain, setPlayed, updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
@@ -12,7 +12,8 @@ vi.mock('./storage.ts', () => ({
   copyFile: vi.fn(async () => {}),
   saveSong: vi.fn(async () => {}),
   updateSong: vi.fn(async () => {}),
-  setPlayed: vi.fn(async () => 1),
+  setPlayed: vi.fn(async () => ({ playedAt: Date.now(), box: 1 })),
+  setAgain: vi.fn(async () => ({ playedAt: Date.now(), box: 0 })),
   loadReplayPlan: vi.fn(() => null),
   saveReplayPlan: () => {},
   unsavedIds: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]'),
@@ -290,7 +291,11 @@ test('À rejouer : ouvrir un morceau ne change pas playedAt, la case le coche, A
   expect(screen.getByText('Quatre remplace Deux.')).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Joué : Quatre' }))
   expect(setPlayed).toHaveBeenCalledWith(expect.objectContaining({ name: 'Quatre' }), true)
-  expect(screen.getByRole('button', { name: 'Autre morceau à la place de Quatre' })).toHaveProperty('disabled', true)
+  expect(screen.queryByRole('button', { name: 'Autre morceau à la place de Quatre' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'À revoir : Quatre' }))
+  expect(setAgain).toHaveBeenCalledWith(expect.objectContaining({ name: 'Quatre' }), true)
+  expect(screen.getByRole('button', { name: 'À revoir : Quatre' }).getAttribute('aria-pressed')).toBe('true')
+  expect(await screen.findByText('Quatre : à revoir, revient dans 3 jours.')).toBeTruthy()
 })
 
 test('À rejouer : au lancement, une ligne cochée du plan enregistré reste affichée', async () => {
