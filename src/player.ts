@@ -91,10 +91,31 @@ export function pitchHelp(semis: number): string {
   return `Pour jouer sans capo une vidéo jouée avec un capo en case ${n}, ou avec une guitare accordée ${n} ${semitoneUnit(n)} plus bas`
 }
 
-// Repères (marque-pages) : un instant et un nom facultatif, toujours triés par temps.
+// Point d'une tablature PDF : page (à partir de 0), hauteur dans la page (0 en haut, 1 en bas) et position
+// horizontale (0 à gauche, 1 à droite) pour viser une mesure ou une note ; sans `x`, toute la ligne.
+export interface TabPoint {
+  page: number
+  at: number
+  x?: number
+}
+
+// Repères (marque-pages) : un instant et un nom facultatif, toujours triés par temps. `tabs` : sa place sur
+// chaque tablature PDF du morceau, par nom de fichier (fiche reperes-pdf).
 export interface Marker {
   time: number
   name?: string
+  tabs?: Record<string, TabPoint>
+}
+
+// Place le repère i sur la tablature `file`, ou l'en retire sans `point`. Les autres tablatures ne changent pas.
+export function placeOnTab(markers: Marker[], i: number, file: string, point?: TabPoint): Marker[] {
+  return markers.map((m, j) => {
+    if (j !== i) return m
+    const tabs = { ...m.tabs }
+    if (point) tabs[file] = point
+    else delete tabs[file]
+    return Object.keys(tabs).length ? { ...m, tabs } : { time: m.time, ...(m.name !== undefined && { name: m.name }) }
+  })
 }
 
 // Ajoute un repère à sa place ; à moins de 0,5 s d'un autre, rien n'est ajouté et `index` désigne cet autre.

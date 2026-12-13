@@ -78,6 +78,7 @@ type Media = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'pause' | 'playba
 export interface PlayerControl {
   time(): number
   pause(): void
+  goToMarker(i: number): void
 }
 
 interface Props {
@@ -90,9 +91,16 @@ interface Props {
   controlRef?: { current: PlayerControl | null }
   settings?: Partial<VideoSettings>
   onSettingsChange?: (settings: VideoSettings) => void
+  // Liaison avec la tablature PDF (fiche reperes-pdf) : saut à un repère, section en cours, placement.
+  onMarkerJump?: (i: number) => void
+  onSectionChange?: (i: number, playing: boolean) => void
+  onPlaceMarker?: (i: number) => void
+  placedOn?: string // nom du PDF affiché : épingle remplie si le repère y est placé
 }
 
-export default function VideoPlayer({ src, youtube, onError, markers: initialMarkers = [], onMarkersChange, controlRef, settings, onSettingsChange }: Props) {
+const noMarkers: Marker[] = []
+
+export default function VideoPlayer({ src, youtube, onError, markers: initialMarkers = noMarkers, onMarkersChange, controlRef, settings, onSettingsChange, onMarkerJump, onSectionChange, onPlaceMarker, placedOn }: Props) {
   // Réglages retrouvés dès le premier affichage (valeurs initiales, pas un effet après coup).
   const [saved] = useState(() => fitVideoSettings(youtube ? { ...settings, semis: 0, cents: 0 } : settings))
   const rootRef = useRef<HTMLDivElement>(null)
@@ -110,6 +118,12 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const markersPopoverRef = useRef<HTMLDivElement>(null)
   const markersPopoverId = useId()
   const [markers, setMarkers] = useState(initialMarkers)
+  // Repères changés hors du lecteur (placés sur la tablature) : la nouvelle liste remplace la sienne.
+  const [givenMarkers, setGivenMarkers] = useState(initialMarkers)
+  if (givenMarkers !== initialMarkers) {
+    setGivenMarkers(initialMarkers)
+    setMarkers(initialMarkers)
+  }
   const [editing, setEditing] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   // Son branché sur SoundTouch au premier changement de hauteur, une seule fois par élément vidéo.
@@ -139,7 +153,13 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     loopRef.current = { loop, looping }
     keyRef.current = onKey
     endedRef.current = onEnded
-    if (controlRef) controlRef.current = { time: () => (ready ? video().currentTime : 0), pause: () => ready && video().pause() }
+    if (controlRef) {
+      controlRef.current = {
+        time: () => (ready ? video().currentTime : 0),
+        pause: () => ready && video().pause(),
+        goToMarker: (i) => ready && i < markers.length && goToMarker(i),
+      }
+    }
   })
 
   // Lecteur YouTube : créé à l'ouverture, suivi toutes les 100 ms (pas d'événement de temps à travers l'iframe).
@@ -423,8 +443,12 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
     seek(t)
     setMessage(leaves ? `${text} Boucle désactivée.` : text)
   }
-  const goToMarker = (i: number) => goTo(markers[i].time, `${markerLabel(i)}.`)
+  function goToMarker(i: number) {
+    goTo(markers[i].time, `${markerLabel(i)}.`)
+    onMarkerJump?.(i)
+  }
   function loopSection(i: number) {
+    onMarkerJump?.(i)
     const section = markerSection(markers, i, duration)
     setLoop(section)
     setLooping(true)
@@ -559,6 +583,11 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const restartLabel = looping && hasLoop ? 'Revenir au début de la boucle' : 'Revenir au début'
   const playLabel = playing ? 'Pause' : 'Lecture'
   const current = currentMarker(markers, time)
+  // Section atteinte (lecture, saut, recherche) : la tablature la met en avant, et la suit pendant la lecture.
+  useEffect(() => {
+    onSectionChange?.(current, playing)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current])
 
   return (
     <div className={`player${active ? ' active' : ''}`} ref={rootRef} tabIndex={-1} onPointerDown={() => activate(me)}>
@@ -881,6 +910,23 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
                       <path d="M5 12h14M12 5v14" />
                     </Icon>
                   </button>
+                  {onPlaceMarker && (
+                    <button
+                      className="place-marker"
+                      aria-label={`Placer le repère ${i + 1} sur la tablature`}
+                      title="Placer sur la tablature"
+                      aria-pressed={!!(placedOn && m.tabs?.[placedOn])}
+                      onClick={() => {
+                        markersPopoverRef.current?.hidePopover?.()
+                        onPlaceMarker(i)
+                      }}
+                    >
+                      <Icon>
+                        <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" fill={placedOn && m.tabs?.[placedOn] ? 'currentColor' : 'none'} />
+                        <circle cx="12" cy="10" r="2" />
+                      </Icon>
+                    </button>
+                  )}
                   <button className="delete-marker" aria-label={`Supprimer le repère ${i + 1}`} onClick={() => removeMarker(i)}>
                     Supprimer
                   </button>

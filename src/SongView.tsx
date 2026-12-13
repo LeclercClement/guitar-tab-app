@@ -1,7 +1,8 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { clampSplit, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
-import type { Marker } from './player.ts'
+import { placeOnTab, type Marker } from './player.ts'
+import type { PdfControl, PdfLink, PdfSettings } from './PdfViewer.tsx'
 import { readSongFile, setPlayed, updateSong } from './storage.ts'
 import Metronome from './Metronome.tsx'
 import { storedMetronome, type MetronomeSettings } from './metronome.ts'
@@ -61,7 +62,10 @@ function Placeholder({ icon, title, children }: { icon: ReactNode; title: string
   )
 }
 
-function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
+// Repères partagés avec la tablature et liaison avec elle (fiche reperes-pdf).
+type VideoLink = Pick<ComponentProps<typeof VideoPlayer>, 'markers' | 'onMarkersChange' | 'controlRef' | 'onMarkerJump' | 'onSectionChange' | 'onPlaceMarker' | 'placedOn'>
+
+function VideoPane({ song, file, link }: { song: Song; file: StoredFile; link: VideoLink }) {
   const { url, missing } = useFileUrl(song, file)
   const [error, setError] = useState(false)
   if (missing || error) {
@@ -75,15 +79,12 @@ function VideoPane({ song, file }: { song: Song; file: StoredFile }) {
     <VideoPlayer
       src={url}
       onError={() => setError(true)}
-      markers={song.markers}
-      onMarkersChange={saveMarkers(song)}
       settings={song.settings?.[file.name]}
       onSettingsChange={saveSettings(song, file.name)}
+      {...link}
     />
   )
 }
-
-const saveMarkers = (song: Song) => (markers: Marker[]) => updateSong(song, () => ({ markers }))
 
 // Titre et message de chaque erreur YouTube (voir youtubeError).
 const youtubeErrors: Record<string, [string, string]> = {
@@ -104,7 +105,7 @@ function linkAt(link: string, seconds: number) {
   }
 }
 
-function YouTubePane({ song, youtube, error, onError, controlRef }: { song: Song; youtube?: { id: string; start: number }; error?: string; onError: (e?: string) => void; controlRef: { current: PlayerControl | null } }) {
+function YouTubePane({ song, youtube, error, onError, link }: { song: Song; youtube?: { id: string; start: number }; error?: string; onError: (e?: string) => void; link: VideoLink }) {
   const [attempt, setAttempt] = useState(0)
   const failure = !youtube ? 'invalid' : error
   const retry = useCallback(() => {
@@ -151,11 +152,9 @@ function YouTubePane({ song, youtube, error, onError, controlRef }: { song: Song
       key={attempt}
       youtube={youtube}
       onError={(code) => onError(youtubeError(code ?? 5))}
-      markers={song.markers}
-      onMarkersChange={saveMarkers(song)}
       settings={song.settings?.[youtubeSettingsKey]}
       onSettingsChange={saveSettings(song, youtubeSettingsKey)}
-      controlRef={controlRef}
+      {...link}
     />
   )
 }
@@ -171,7 +170,7 @@ const gpErrors = {
   empty: ['Partition vide', 'Ce fichier ne contient aucune piste.'],
 }
 
-function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVideo: boolean }) {
+function TabPane({ song, file, hasVideo, link, pdfControl }: { song: Song; file: StoredFile; hasVideo: boolean; link?: PdfLink; pdfControl: { current: PdfControl | null } }) {
   const { url, missing } = useFileUrl(song, file)
   const [gpError, setGpError] = useState<{ url: string; kind: keyof typeof gpErrors }>()
   const save = saveSettings(song, file.name)
@@ -191,7 +190,7 @@ function TabPane({ song, file, hasVideo }: { song: Song; file: StoredFile; hasVi
   return (
     <Suspense fallback={loading}>
       {fileKind(file.name) === 'pdf' ? (
-        <PdfViewer key={url} url={url} pageKeys={!hasVideo} zoom={(song.settings?.[file.name] as { zoom?: number })?.zoom} onZoomChange={(zoom) => save({ zoom })} />
+        <PdfViewer key={url} url={url} pageKeys={!hasVideo} settings={song.settings?.[file.name] as PdfSettings} onSettingsChange={save} link={link} controlRef={pdfControl} />
       ) : (
         <GpPlayer key={url} url={url} onError={(kind) => setGpError({ url, kind })} settings={song.settings?.[file.name]} onSettingsChange={save} />
       )}
@@ -206,6 +205,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   const [tabIndex, setTabIndexState] = useState(() => Math.max(0, tabs.findIndex((t) => t.name === song.tab)))
   const setTabIndex = (i: number) => {
     setTabIndexState(i)
+    setPlacing(undefined)
     updateSong(song, () => ({ tab: tabs[i].name })).catch(() => {})
   }
   const tab = tabs[tabIndex]
@@ -238,6 +238,44 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   const [youtubeFailure, setYoutubeFailure] = useState(() => (navigator.onLine === false ? 'offline' : undefined))
   const playerControl = useRef<PlayerControl>(null)
   const showYouTube = !video && !!youtube && !youtubeFailure
+
+  // Repères de la vidéo, partagés avec la tablature PDF : placer l'un, toucher un drapeau, suivre la lecture.
+  const [markers, setMarkers] = useState(song.markers ?? [])
+  const changeMarkers = (next: Marker[]) => {
+    setMarkers(next)
+    return updateSong(song, () => ({ markers: next }))
+  }
+  const [section, setSection] = useState(-1)
+  const [placing, setPlacing] = useState<number>()
+  const pdfControl = useRef<PdfControl>(null)
+  const pdfTab = tab && fileKind(tab.name) === 'pdf' ? tab.name : undefined
+  const videoLink: VideoLink = {
+    markers,
+    onMarkersChange: changeMarkers,
+    controlRef: playerControl,
+    onMarkerJump: (i) => pdfControl.current?.show(i),
+    onSectionChange: (i, playing) => {
+      setSection(i)
+      if (playing && i >= 0) pdfControl.current?.show(i, true)
+    },
+    onPlaceMarker: pdfTab ? setPlacing : undefined,
+    placedOn: pdfTab,
+  }
+  const pdfLink: PdfLink | undefined =
+    pdfTab && hasVideo
+      ? {
+          file: pdfTab,
+          markers,
+          current: section,
+          placing,
+          onPlace: (i, point) => {
+            setPlacing(undefined)
+            changeMarkers(placeOnTab(markers, i, pdfTab, point)).catch(() => {})
+          },
+          onCancel: () => setPlacing(undefined),
+          onMarkerClick: (i) => playerControl.current?.goToMarker(i),
+        }
+      : undefined
 
   const [stacked, setStacked] = useState(false)
   const layout: Layout = stacked ? 'stacked' : 'side'
@@ -325,12 +363,12 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
 
   const videoPane = video ? (
     <div className="pane video-pane">
-      <VideoPane song={song} file={video} />
+      <VideoPane song={song} file={video} link={videoLink} />
     </div>
   ) : (
     song.youtubeUrl && (
       <div className="pane video-pane">
-        <YouTubePane song={song} youtube={youtube} error={youtubeFailure} onError={setYoutubeFailure} controlRef={playerControl} />
+        <YouTubePane song={song} youtube={youtube} error={youtubeFailure} onError={setYoutubeFailure} link={videoLink} />
       </div>
     )
   )
@@ -452,7 +490,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
           )}
           {tab && (
             <div className="pane tab-pane">
-              <TabPane song={song} file={tab} hasVideo={hasVideo} />
+              <TabPane song={song} file={tab} hasVideo={hasVideo} link={pdfLink} pdfControl={pdfControl} />
             </div>
           )}
         </main>

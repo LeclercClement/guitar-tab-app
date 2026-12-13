@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { currentPage, drawnPages, layoutPages, pixelRatio, pointAt, screenStep, stepZoom, yOf, zoomText } from './pdf.ts'
+import { currentPage, drawnPages, layoutPages, pixelRatio, pointAt, pointIn, ratio, screenStep, scrollTarget, stepZoom, yOf, zoomText } from './pdf.ts'
 
 test('pas de zoom de 25 %, bornés, depuis un zoom libre', () => {
   expect(stepZoom(1, 1)).toBe(1.25)
@@ -35,4 +35,18 @@ test('pages dessinées : visibles plus une de chaque côté', () => {
   const layout = layoutPages([1, 1, 1, 1, 1], 100) // pages de 100, haut à 8, 116, 224…
   expect(drawnPages(layout, 0, 100)).toEqual({ first: 0, last: 1 })
   expect(drawnPages(layout, 200, 300)).toEqual({ first: 0, last: 3 })
+})
+
+test('pointIn : hauteur dans la page, bornée et arrondie', () => {
+  expect(pointIn(2, 150, 100, 200)).toEqual({ page: 2, at: 0.25 })
+  expect(pointIn(0, 50, 100, 200).at).toBe(0)
+  expect(pointIn(0, 400, 100, 200).at).toBe(1)
+  expect(pointIn(0, 166.6666, 100, 200).at).toBe(0.333)
+  expect(ratio(350, 100, 1000)).toBe(0.25)
+})
+
+test('scrollTarget : le point au tiers haut de la vue, jamais au-dessus du début', () => {
+  // Vue de 300 px défilée de 1000 ; page 200 px plus bas que le haut de la vue, point au milieu de ses 400 px.
+  expect(scrollTarget(1000, 200, 400, 0.5, 300)).toBe(1300)
+  expect(scrollTarget(0, 10, 400, 0, 300)).toBe(0)
 })

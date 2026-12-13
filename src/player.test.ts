@@ -3,6 +3,7 @@ import {
   fitVideoSettings,
   nearestSpeed,
   addMarker,
+  placeOnTab,
   currentMarker,
   markerName,
   markerSection,
@@ -150,4 +151,22 @@ test('réglages vidéo retrouvés : ce qui ne colle plus est remplacé par la va
   expect(fitVideoSettings(saved, undefined, 15)).toMatchObject({ loop: {}, looping: false }) // vidéo plus courte
   expect(fitVideoSettings({ semis: 20, cents: -80, loop: { a: 5 }, looping: true })).toMatchObject({ semis: 12, cents: -50, loop: { a: 5 }, looping: false })
   expect(fitVideoSettings(undefined)).toEqual({ speed: 100, semis: 0, cents: 0, loop: {}, looping: false })
+})
+
+test('placeOnTab : place, déplace, retire un repère sur un PDF sans toucher les autres', () => {
+  const markers = [{ time: 10, name: 'Intro' }, { time: 20 }]
+  const placed = placeOnTab(markers, 0, 'tab.pdf', { page: 1, at: 0.5 })
+  expect(placed[0]).toEqual({ time: 10, name: 'Intro', tabs: { 'tab.pdf': { page: 1, at: 0.5 } } })
+  expect(placed[1]).toBe(markers[1])
+  const two = placeOnTab(placed, 0, 'solo.pdf', { page: 0, at: 0.2 })
+  expect(Object.keys(two[0].tabs!)).toEqual(['tab.pdf', 'solo.pdf'])
+  expect(placeOnTab(two, 0, 'tab.pdf')[0].tabs).toEqual({ 'solo.pdf': { page: 0, at: 0.2 } })
+  expect(placeOnTab(placed, 0, 'tab.pdf')[0]).toEqual({ time: 10, name: 'Intro' })
+  expect(placeOnTab([{ time: 5 }], 0, 'x.pdf')[0]).toEqual({ time: 5 })
+})
+
+test('la place sur la tablature survit au décalage et au tri des repères', () => {
+  const markers = placeOnTab([{ time: 10 }, { time: 20 }], 1, 'tab.pdf', { page: 2, at: 0.1 })
+  expect(nudgeMarker(markers, 1, 0.1, 60)[1].tabs).toEqual({ 'tab.pdf': { page: 2, at: 0.1 } })
+  expect(addMarker(markers, 5).markers[2].tabs).toEqual({ 'tab.pdf': { page: 2, at: 0.1 } })
 })

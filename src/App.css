@@ -1736,6 +1736,153 @@ a.icon-button {
   }
 }
 
+/* Repères liés à la vidéo et marque-page « Arrêté ici » (fiche reperes-pdf) */
+.pdf-page {
+  position: relative;
+}
+
+.pdf-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.pdf.placing .pdf-page {
+  cursor: crosshair;
+}
+
+.pdf.placing .pdf-flag {
+  pointer-events: none;
+}
+
+/* Pastille numérotée à gauche, zone de toucher de 44 pt */
+.pdf-flag {
+  position: absolute;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pdf-flag span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #6e6e73;
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+.pdf-flag[aria-current] span {
+  background: var(--accent-fill);
+}
+
+/* Posé sur une mesure ou une note : épingle au-dessus du point, sa pointe dessus, sans le cacher */
+.pdf-flag.at-point {
+  margin-top: -40px;
+  translate: -50%;
+}
+
+.pdf-flag.at-point span {
+  position: relative;
+}
+
+.pdf-flag.at-point span::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50%;
+  border: 5px solid transparent;
+  border-top: 7px solid #6e6e73;
+  border-bottom: 0;
+}
+
+.pdf-flag.at-point[aria-current] span::after {
+  border-top-color: var(--accent-fill);
+}
+
+/* Signet bleu à droite : jamais confondu avec les repères (orange) */
+.pdf-stop {
+  position: absolute;
+  right: 10px;
+  width: 18px;
+  height: 26px;
+  margin-top: -13px;
+  background: #007aff;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+
+/* Posé sur une mesure ou une note : la pointe du signet touche le point */
+.pdf-stop.at-point {
+  right: auto;
+  width: 14px;
+  height: 20px;
+  margin-top: -20px;
+  translate: -50%;
+}
+
+.pdf-placing {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 2;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 16px;
+  border: 1px solid var(--separator);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.92);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-floating);
+}
+
+.pdf-placing p {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.pdf-placing .text-button {
+  flex: none;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  .pdf-placing {
+    background: rgb(38 38 42 / 0.92);
+  }
+}
+
+.pdf-bar > .pdf-extra {
+  order: 8;
+  width: 48px;
+  height: 48px;
+}
+
+.pdf-bar > .pdf-stop-button {
+  color: #007aff;
+}
+
+.pdf-bar > .pdf-extra[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
 /* Deux lecteurs à l'écran : anneau ambre autour de la barre du lecteur actif (fiche étape 7) */
 .panes:has(.gp):not(.single) .player.active .transport {
   box-shadow: var(--bar-shadow), 0 0 0 2px var(--accent);

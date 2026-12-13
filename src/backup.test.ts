@@ -57,3 +57,15 @@ test('buildBackup et parseBackup : guitares écrites et relues, clé absente san
   expect(parseBackup(buildBackup([base], guitars)).guitars).toEqual(guitars)
   expect(JSON.parse(buildBackup([base])).guitars).toBeUndefined()
 })
+
+test('repères placés sur un PDF et marque-page « Arrêté ici » passent par la sauvegarde', () => {
+  const song: Song = {
+    ...base,
+    markers: [{ time: 12, name: 'Solo', tabs: { 'b.pdf': { page: 1, at: 0.4 } } }],
+    settings: { 'b.pdf': { zoom: 1.25, stop: { page: 2, at: 0.1 } } },
+  }
+  const { songs } = parseBackup(buildBackup([song]))
+  expect(songs['A/B'].markers).toEqual(song.markers)
+  expect(songs['A/B'].settings).toEqual(song.settings)
+  expect(applyBackup([base], songs, [])[0]).toMatchObject({ markers: song.markers, settings: song.settings })
+})

@@ -62,3 +62,13 @@ export function drawnPages({ tops, heights }: Layout, top: number, bottom: numbe
   const first = Math.max(0, tops.findIndex((t, i) => t + heights[i] > top) - 1)
   return { first, last: tops.findLastIndex((t) => t < bottom) + 1 }
 }
+
+// Position dans un segment (début et taille à l'écran), de 0 à 1, arrondie au millième.
+export const ratio = (v: number, start: number, size: number) => Math.round(Math.min(1, Math.max(0, (v - start) / (size || 1))) * 1000) / 1000
+
+// Point touché sur une page (haut et hauteur de la page à l'écran).
+export const pointIn = (page: number, y: number, pageTop: number, pageHeight: number) => ({ page, at: ratio(y, pageTop, pageHeight) })
+
+// Défilement qui met le point au tiers haut de la vue (pageTop : haut de la page par rapport à la vue).
+export const scrollTarget = (scrollTop: number, pageTop: number, pageHeight: number, at: number, viewHeight: number) =>
+  Math.max(0, Math.round(scrollTop + pageTop + at * pageHeight - viewHeight / 3))
