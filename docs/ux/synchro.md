@@ -19,7 +19,7 @@ Aucun nouvel écran. Le menu « ⋯ » de la bibliothèque a un nouvel élément
 └──────────────────────────────────────┘
 ```
 
-Une fois active, le champ laisse la place à l'état (« Synchronisé à 10:42. », « Synchronisation… », « En attente du réseau… », « La dernière synchronisation a échoué… ») et à deux boutons : **Désactiver** (texte rouge) et **Synchroniser** (bouton plein).
+Une fois active, le champ laisse la place à l'état (« Synchronisé à 10:42. », « Synchronisation… », « En attente du réseau… », « La dernière synchronisation a échoué… ») et aux boutons **Synchroniser** (texte) et **OK** (bouton plein, ferme la fenêtre : indispensable sur iPad, sans touche Échap), puis **Désactiver la synchronisation** (texte rouge, sur toute la largeur).
 
 ## 3. États et messages
 | Situation | Ce que voit Clément |

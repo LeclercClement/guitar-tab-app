@@ -1092,13 +1092,16 @@ function App() {
               {syncText(sync, syncedAt())}
             </p>
             <div className="confirm-actions">
-              <button className="text-button destructive-text" onClick={disableSync}>
-                Désactiver
-              </button>
-              <button className="filled-button" disabled={sync === 'syncing'} onClick={() => syncNow()}>
+              <button className="text-button" disabled={sync === 'syncing'} onClick={() => syncNow()}>
                 Synchroniser
               </button>
+              <button className="filled-button" onClick={() => syncDialogRef.current?.close()}>
+                OK
+              </button>
             </div>
+            <button className="text-button destructive-text sync-disable" onClick={disableSync}>
+              Désactiver la synchronisation
+            </button>
           </>
         )}
       </dialog>
