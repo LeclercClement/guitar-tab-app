@@ -154,7 +154,7 @@ test('le rond fait passer le morceau à l’état suivant et l’enregistre', as
   fireEvent.click(await screen.findByRole('button', { name: 'État : À travailler' }))
   expect(screen.getByRole('button', { name: 'État : En cours' })).toBeTruthy()
   expect(updateSong).toHaveBeenCalledOnce()
-  expect(vi.mocked(updateSong).mock.calls[0][1](song)).toEqual({ status: 'learning' })
+  expect(vi.mocked(updateSong).mock.calls[0][1](song)).toMatchObject({ status: 'learning', statusAt: expect.any(Number) })
   expect(screen.getByText('Hotel California : En cours.')).toBeTruthy()
 })
 
@@ -325,4 +325,21 @@ test('« Mes guitares » ouvre la page, « Morceaux » revient à la bibliothèq
   expect(back).toHaveBeenCalled()
   expect(screen.getByRole('heading', { name: 'Morceaux' })).toBeTruthy()
   back.mockRestore()
+})
+
+test('Ma pratique : chiffres de la bibliothèque, un état touché ouvre la liste filtrée', async () => {
+  vi.mocked(loadSongs).mockResolvedValueOnce([
+    { ...song, status: 'done', practice: { '2020-01-01': 90 } },
+    { ...song, id: 'Eagles/Desperado', name: 'Desperado', status: 'learning', settings: { 'Desperado.mp4': { speed: 70 } } },
+  ])
+  render(<App />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Ma pratique' }))[0])
+  expect(location.hash).toBe('#pratique')
+  expect(screen.getByRole('img', { name: '50 % des morceaux terminés, 1 sur 2' })).toBeTruthy()
+  expect(screen.getByText('Vitesse de travail : 70 %')).toBeTruthy()
+  expect(screen.getByText('Artiste préféré').nextSibling?.textContent).toContain('Eagles')
+  fireEvent.click(screen.getByRole('button', { name: 'En cours : 1, voir dans la bibliothèque' }))
+  expect(await screen.findByRole('heading', { name: 'Morceaux' })).toBeTruthy()
+  expect(screen.queryByText('Hotel California')).toBeNull()
+  expect(screen.getByText('Desperado')).toBeTruthy()
 })

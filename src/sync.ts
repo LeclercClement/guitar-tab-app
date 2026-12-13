@@ -1,6 +1,6 @@
 // Synchro automatique des réglages entre appareils dans un gist GitHub secret : même contenu que la sauvegarde,
 // plus le plan de travail. Les fichiers des morceaux ne quittent jamais l'appareil.
-import { applyBackup, backupFields, buildBackup, parseBackup, type Backup } from './backup.ts'
+import { applyBackup, backupFields, buildBackup, mergePractice, parseBackup, type Backup } from './backup.ts'
 import { applyGuitarBackup, type Guitar } from './guitars.ts'
 import type { ReplayPlan, Song } from './library.ts'
 import {
@@ -16,6 +16,7 @@ import {
   unsavedIds,
   unsavedKey,
   unsavedPlanKey,
+  unsavedPracticeKey,
   watchLocalChanges,
 } from './storage.ts'
 
@@ -60,6 +61,7 @@ export function mergeSync(local: Local, remote: Remote | null) {
     ...guitars.filter((g) => !local.guitars.some((l) => l.id === g.id)),
   ]
   const data = JSON.parse(buildBackup(local.localSongs.map((s) => changedSongs.get(s.id) ?? s), allGuitars))
+  for (const [id, entry] of Object.entries(data.songs as Backup)) entry.practice = mergePractice(remote?.songs[id]?.practice, entry.practice)
   data.songs = { ...remote?.songs, ...data.songs } // garde les morceaux que cet appareil n'a pas importés
   if (plan) data.plan = plan
   const upload = JSON.stringify(data)
@@ -166,7 +168,7 @@ async function run() {
     if (!id && (id = await findGist(token))) text = await readGist(token, id)
     const remote = text === null ? null : parseBackup(text)
 
-    const dirtySongs = unsavedIds(unsavedKey)
+    const dirtySongs = [...new Set([...unsavedIds(unsavedKey), ...unsavedIds(unsavedPracticeKey)])]
     const dirtyGuitars = unsavedIds(unsavedGuitarsKey)
     const planDirty = localStorage.getItem(unsavedPlanKey) !== null
     const [localSongs, guitars] = await Promise.all([loadSongs(), loadGuitars()])
@@ -177,10 +179,11 @@ async function run() {
 
     // Un élément modifié ici pendant la synchro n'est pas écrasé (vérifié juste avant chaque écriture).
     const fresh = (key: string, id: string) => !seen.has(`${key}:${id}`)
+    const freshSong = (id: string) => fresh(unsavedKey, id) && fresh(unsavedPracticeKey, id)
     if (!stillOn()) return
     const songs = []
     for (const song of result.songs) {
-      if (!fresh(unsavedKey, song.id)) continue
+      if (!freshSong(song.id)) continue
       await patchSong(song.id, Object.fromEntries(backupFields.map((field) => [field, song[field]])))
       songs.push(song)
     }
@@ -197,7 +200,8 @@ async function run() {
     if (!stillOn()) return
     localStorage.setItem(gistKey, id!)
     localStorage.setItem(syncedAtKey, String(Date.now()))
-    forgetUnsaved(dirtySongs.filter((i) => fresh(unsavedKey, i)), unsavedKey)
+    forgetUnsaved(dirtySongs.filter(freshSong), unsavedKey)
+    forgetUnsaved(dirtySongs.filter(freshSong), unsavedPracticeKey)
     forgetUnsaved(dirtyGuitars.filter((i) => fresh(unsavedGuitarsKey, i)), unsavedGuitarsKey)
     if (planDirty && fresh(unsavedPlanKey, '')) localStorage.removeItem(unsavedPlanKey)
     setStatus('ok')

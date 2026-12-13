@@ -26,7 +26,7 @@ Clément lance chaque étape. Les modifications sont écrites directement sur `m
 
 Reprises de `docs/features/features.md`. Clément choisit l'ordre.
 
-- [ ] **Tableau de bord** : pourcentage de morceaux terminés, morceaux terminés par artiste (classement), artiste préféré (le plus de morceaux terminés), artiste « à travailler » (le plus de morceaux pas encore terminés).
+- [x] **Tableau de bord** : page « Ma pratique » : pourcentage de morceaux terminés, temps joué par morceau (journal automatique), morceaux en cours et vitesse de travail, classement des artistes, artiste préféré et « à travailler », terminés par mois, morceaux à rafraîchir. Fiche : `docs/ux/tableau-de-bord.md`.
 - [ ] **Réglages** : un écran de réglages, dont l'organisation du dossier d'import (par exemple sans niveau artiste, ou d'autres règles de rangement).
 - [ ] **Suggestions** : proposer des vidéos YouTube du même artiste ou similaires, absentes de la bibliothèque. À trancher avant de lancer : la recherche YouTube demande une clé d'API et un appel réseau à un service tiers, ce que CLAUDE.md exclut aujourd'hui (« pas de service tiers »). Variante sans API : un lien qui ouvre une recherche YouTube dans le navigateur.
 - [ ] **tag dans le morceau** : possibilité de changer le tag dans la vue du morceau (pas que sur la vignette)

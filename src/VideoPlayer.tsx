@@ -36,6 +36,7 @@ import {
   type VideoSettings,
 } from './player.ts'
 import { buffering, ended, loadYouTubeApi, playing as ytPlaying, youtubeMedia, youtubeSpeeds, type YouTubePlayer } from './youtube.ts'
+import { useCountsAsPractice } from './practice.ts'
 
 // Safari 17+ : sans le type « playback », le mode silencieux de l'iPad coupe le son passé par Web Audio.
 declare global {
@@ -131,6 +132,7 @@ export default function VideoPlayer({ src, youtube, onError, markers: initialMar
   const [duration, setDuration] = useState(NaN)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
+  useCountsAsPractice(playing)
   const [speed, setSpeed] = useState(saved.speed)
   const [loop, setLoop] = useState<Loop>(saved.loop)
   const [looping, setLooping] = useState(saved.looping)

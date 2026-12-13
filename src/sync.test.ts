@@ -20,6 +20,7 @@ vi.mock('./storage.ts', () => ({
   unsavedKey: 'unsavedSongs',
   unsavedGuitarsKey: 'unsavedGuitars',
   unsavedPlanKey: 'unsyncedPlan',
+  unsavedPracticeKey: 'unsavedPractice',
   watchLocalChanges: (listener: typeof localChange) => (localChange = listener),
 }))
 
@@ -50,6 +51,13 @@ test('morceaux : modifié ici gagne, sinon le gist gagne ; les morceaux inconnus
   const result = mergeSync(local({ localSongs: [song('a'), song('b', { status: 'later' })], dirtySongs: ['b'] }), remote)
   expect(result.songs).toEqual([song('a', { status: 'done' })])
   expect(parseBackup(result.upload!).songs).toEqual({ a: { status: 'done' }, b: { status: 'later' }, c: { status: 'learning' } })
+})
+
+test('journal de jeu : le maximum jour par jour, même pour un morceau modifié ici', () => {
+  const remote = remoteOf([song('a', { practice: { '2026-12-12': 600, '2026-12-13': 100 } }), song('b', { practice: { '2026-12-13': 50 } })])
+  const result = mergeSync(local({ localSongs: [song('a', { practice: { '2026-12-13': 300 } }), song('b')], dirtySongs: ['a'] }), remote)
+  expect(result.songs).toEqual([song('b', { practice: { '2026-12-13': 50 } })])
+  expect(parseBackup(result.upload!).songs.a.practice).toEqual({ '2026-12-12': 600, '2026-12-13': 300 })
 })
 
 test('guitares : suppressions transmises dans les deux sens, additionnées à la première synchro', () => {

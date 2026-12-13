@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from './VideoPlayer.tsx'
 import { beatInterval, clampBpm, isAccented, maxBpm, minBpm, skipMissed, type MetronomeSettings } from './metronome.ts'
+import { useCountsAsPractice } from './practice.ts'
 
 // Clic court (50 ms) à l'instant `time` de l'horloge audio, au plus fort sans saturer.
 function click(context: AudioContext, output: AudioNode, time: number, accented: boolean) {
@@ -18,6 +19,7 @@ function click(context: AudioContext, output: AudioNode, time: number, accented:
 export default function Metronome({ settings, onChange }: { settings: MetronomeSettings; onChange: (s: MetronomeSettings) => void }) {
   const popoverId = useId()
   const [running, setRunning] = useState(false)
+  useCountsAsPractice(running)
   const [failed, setFailed] = useState(typeof AudioContext === 'undefined')
   const [lit, setLit] = useState<'accent' | 'beat' | null>(null)
   const [draft, setDraft] = useState(String(settings.bpm))

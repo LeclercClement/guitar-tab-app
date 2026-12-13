@@ -5,6 +5,7 @@ import { placeOnTab, type Marker } from './player.ts'
 import type { PdfControl, PdfLink, PdfSettings } from './PdfViewer.tsx'
 import { readSongFile, setPlayed, updateSong } from './storage.ts'
 import Metronome from './Metronome.tsx'
+import { usePracticeLog } from './practice.ts'
 import { storedMetronome, type MetronomeSettings } from './metronome.ts'
 import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
 import { parseYouTube, youtubeError } from './youtube.ts'
@@ -199,6 +200,7 @@ function TabPane({ song, file, hasVideo, link, pdfControl }: { song: Song; file:
 }
 
 export default function SongView({ song, onBack }: { song: Song; onBack: () => void }) {
+  usePracticeLog(song)
   const tabs = song.files.filter((f) => fileKind(f.name) !== 'video')
   const video = song.files.find((f) => fileKind(f.name) === 'video')
   const labels = tabLabels(song.name, tabs.map((t) => t.name))

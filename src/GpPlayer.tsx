@@ -5,6 +5,7 @@ import { AlphaTabApi, LayoutMode, PlayerMode, ScrollMode, StaveProfile, synth, t
 import { bpm, defaultTrack, fitGpSettings, leavesLoop, placeBar, stepScale, type BarLoop, type GpSettings } from './gp.ts'
 import { activate, activeOwner, commonKey, speeds, speedText, stepSpeed, tip, type ActiveDetail } from './player.ts'
 import { Icon } from './VideoPlayer.tsx'
+import { useCountsAsPractice } from './practice.ts'
 
 const base = import.meta.env.BASE_URL
 const soundFailure = 'Lecture audio indisponible sur cet appareil.'
@@ -34,6 +35,7 @@ export default function GpPlayer({ url, onError, settings, onSettingsChange }: P
   const [solo, setSolo] = useState<boolean[]>([])
   const [sound, setSound] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [playing, setPlaying] = useState(false)
+  useCountsAsPractice(playing)
   const [bar, setBar] = useState(0)
   const [speed, setSpeed] = useState(initial.speed)
   const [scale, setScale] = useState(initial.scale)

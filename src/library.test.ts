@@ -244,8 +244,9 @@ test('keySplit : pas de 5 %, bornes 25–75, Entrée = défaut', () => {
 
 test('réimport : les repères du morceau existant sont conservés', () => {
   const group = { id: 'Eagles/Solo', artist: 'Eagles', name: 'Solo', tabs: [] }
-  const old: Song = { ...group, files: [], importedAt: 0, markers: [{ time: 12, name: 'Intro' }], status: 'done' }
+  const old: Song = { ...group, files: [], importedAt: 0, markers: [{ time: 12, name: 'Intro' }], status: 'done', statusAt: 5, practice: { '2026-12-13': 60 } }
   expect(importedSong(group, old, [], undefined).status).toBe('done')
+  expect(importedSong(group, old, [], undefined)).toMatchObject({ statusAt: 5, practice: { '2026-12-13': 60 } })
   expect(importedSong(group, old, [], undefined).markers).toEqual([{ time: 12, name: 'Intro' }])
   expect(importedSong(group, undefined, [], undefined).markers).toBeUndefined()
 })

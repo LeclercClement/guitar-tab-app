@@ -25,6 +25,8 @@ export interface Song {
   metronome?: MetronomeSettings
   status?: 'learning' | 'done' | 'later' // absent : À travailler
   playedAt?: number // dernière lecture cochée à la main (ms) ; absent : jamais rejoué
+  statusAt?: number // dernier changement d'état (ms) ; absent pour les états donnés avant le tableau de bord
+  practice?: Record<string, number> // journal de jeu : secondes jouées par jour local (« 2026-12-13 »)
 }
 
 export interface SongGroup {
@@ -130,7 +132,7 @@ export function importedSong(group: SongGroup, old: Partial<Song> | undefined, f
   const kept = new Set(files.map((f) => f.name))
   if (youtubeUrl) kept.add(youtubeSettingsKey)
   const settings = old?.settings && Object.fromEntries(Object.entries(old.settings).filter(([file]) => kept.has(file)))
-  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status, playedAt: old?.playedAt }
+  return { id, artist, name, files, youtubeUrl, importedAt: Date.now(), markers: old?.markers, split: old?.split, tab: old?.tab && kept.has(old.tab) ? old.tab : undefined, settings, metronome: old?.metronome, status: old?.status, playedAt: old?.playedAt, statusAt: old?.statusAt, practice: old?.practice }
 }
 
 // État de travail : le rond de la liste passe à l'état suivant à chaque toucher.

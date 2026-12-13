@@ -34,6 +34,7 @@ import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSong
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
 import GuitarsView, { GuitarIcon } from './Guitars.tsx'
+import Dashboard, { ChartIcon } from './Dashboard.tsx'
 import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
 import { usePreview } from './Preview.tsx'
 import { registerServiceWorker } from './update.ts'
@@ -43,6 +44,7 @@ const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirector
 const selectedKey = 'selectedSong'
 const installDismissedKey = 'installHintDismissed'
 const lastSyncKey = 'settingsSyncedAt' // dernier export ou dernière sauvegarde appliquée sur cet appareil
+const dashboardHash = '#pratique'
 const reminderDismissedKey = 'unsavedReminderDismissed' // nombre de morceaux et guitares modifiés à la fermeture du rappel
 
 const texts = {
@@ -169,6 +171,9 @@ function App() {
   const [openId, setOpenId] = useState(() => songIdFromHash(location.hash))
   // Page « Mes guitares » (#guitares, ou #guitares/<id> pour une guitare) : null sur la bibliothèque.
   const [route, setRoute] = useState(() => guitarsRoute(location.hash))
+  // Page « Ma pratique » (#pratique).
+  const [dashboard, setDashboard] = useState(() => location.hash === dashboardHash)
+  const artistRef = useRef<string | null>(null) // artiste touché sur Ma pratique : sa section s'affiche au retour
   const [guitars, setGuitars] = useState<Guitar[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   // Recherche et filtre : gardés tant que l'appli est ouverte, jamais enregistrés.
@@ -288,6 +293,7 @@ function App() {
     const onNavigate = () => {
       setOpenId(songIdFromHash(location.hash))
       setRoute(guitarsRoute(location.hash))
+      setDashboard(location.hash === dashboardHash)
     }
     // popstate suffit : il est aussi émis quand l'adresse change d'ancre (Précédent, saisie dans la barre).
     window.addEventListener('popstate', onNavigate)
@@ -322,6 +328,9 @@ function App() {
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && !event.repeat && !document.querySelector('dialog[open]') && !importing && openId === null && (songs?.length || guitars.length)) {
         event.preventDefault()
         saveBackup()
+      } else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'p' && openId === null && !route && !dashboard && songs?.length) {
+        event.preventDefault()
+        openDashboard()
       } else if (event.key === 'Escape' && importing) {
         cancelImport()
       }
@@ -329,7 +338,7 @@ function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- saveBackup ne dépend que de songs et guitars
-  }, [importing, openId, songs, route, guitars])
+  }, [importing, openId, songs, route, guitars, dashboard])
 
   function cancelImport() {
     cancelRef.current = true
@@ -489,14 +498,16 @@ function App() {
   async function cycleStatus(song: Song) {
     const previous = song.status
     const status = nextStatus(previous)
-    const apply = (value: Song['status']) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, status: value } : s)))
-    apply(status)
+    const previousAt = song.statusAt
+    const apply = (value: Song['status'], at: number | undefined) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, status: value, statusAt: at } : s)))
+    apply(status, previousAt) // la date arrive avec l'enregistrement
     setKept((ids) => new Set(ids).add(song.id))
     setAnnounce(`${song.name} : ${statusLabel(status)}.`)
     try {
-      await updateSong(song, () => ({ status }))
+      await updateSong(song, () => ({ status, statusAt: Date.now() }))
+      apply(status, song.statusAt)
     } catch {
-      apply(previous)
+      apply(previous, previousAt)
       setNotice({ text: texts.statusError, alert: true })
     }
   }
@@ -532,6 +543,17 @@ function App() {
   function openGuitars(id?: string) {
     history.pushState({ fromList: true }, '', guitarsHash(id))
     setRoute({ id: id ?? null })
+  }
+
+  function openDashboard() {
+    history.pushState({ fromList: true }, '', dashboardHash)
+    setDashboard(true)
+  }
+
+  function closeDashboard() {
+    if ((history.state as { fromList?: boolean } | null)?.fromList) history.back()
+    else history.replaceState(null, '', location.pathname + location.search)
+    setDashboard(false)
   }
 
   // Retour d'une guitare vers la liste des guitares, ou de la liste vers la bibliothèque.
@@ -675,7 +697,33 @@ function App() {
   const replayDone = replay.length > 0 && replay.every((s) => isReplayed(s, plan!))
   const canReplace = replayOrder(songs ?? []).length > replay.length
 
+  // Retour de Ma pratique sur un artiste : sa section, une fois la liste affichée sans filtre.
+  useEffect(() => {
+    if (dashboard || artistRef.current === null) return
+    const index = sections.findIndex((section) => section.artist === artistRef.current)
+    artistRef.current = null
+    if (index >= 0) goToArtist(index)
+  })
+
   if (openSong) return <SongView key={openSong.id} song={openSong} onBack={closeSong} />
+  if (dashboard && songs)
+    return (
+      <Dashboard
+        songs={songs}
+        onBack={closeDashboard}
+        onOpen={open}
+        onFilter={(status) => {
+          search('', status)
+          closeDashboard()
+        }}
+        onArtist={(artist) => {
+          search('', 'all')
+          artistRef.current = artist
+          closeDashboard()
+        }}
+        banner={syncAlert || reminder}
+      />
+    )
   if (route) return <GuitarsView guitars={guitars} guitarId={route.id} onBack={closeGuitars} onOpen={openGuitars} onChanged={reloadGuitars} banner={syncAlert || reminder} />
   if (openId !== null && songs === null) return null // la bibliothèque se charge
 
@@ -684,6 +732,11 @@ function App() {
       <header className="bar">
         <div className="column bar-content">
           <h1>Morceaux</h1>
+          {hasSongs && (
+            <button className="icon-button more-button" aria-label="Ma pratique" title="Ma pratique (⇧⌘P)" aria-keyshortcuts="Meta+Shift+P" onClick={openDashboard}>
+              <ChartIcon />
+            </button>
+          )}
           <button className="icon-button more-button" aria-label="Mes guitares" title="Mes guitares" onClick={() => openGuitars()}>
             <GuitarIcon />
           </button>
@@ -836,6 +889,12 @@ function App() {
                   ))}
                 </div>
               )}
+              <button className="artist sidebar-guitars" onClick={openDashboard}>
+                <span className="monogram" aria-hidden="true">
+                  <ChartIcon size={18} />
+                </span>
+                <span className="artist-name">Ma pratique</span>
+              </button>
               <button className="artist sidebar-guitars" onClick={() => openGuitars()}>
                 <span className="monogram" aria-hidden="true">
                   <GuitarIcon size={18} />

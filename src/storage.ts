@@ -57,13 +57,14 @@ export async function deleteGuitar(id: string, mark = true) {
 // Seul chemin d'écriture depuis l'écran du morceau (repères, réglages) : `patch` est fusionné, dans une même
 // transaction, avec la version enregistrée la plus récente, puis avec le morceau en mémoire (la liste de l'appli
 // le garde à jour sans recharger). Ainsi un enregistrement de repères n'efface pas un réglage, et l'inverse.
-export async function updateSong(song: Song, patch: (stored: Song) => Partial<Song>) {
+// `quiet` : journal de jeu, envoyé par la synchro et la sauvegarde suivante sans faire venir le rappel de sauvegarde.
+export async function updateSong(song: Song, patch: (stored: Song) => Partial<Song>, quiet = false) {
   await songsStore('readwrite', (store) => {
     const request = store.get(song.id)
     request.onsuccess = () => request.result && store.put({ ...request.result, ...patch(request.result) })
     return request
   })
-  markUnsaved(song.id) // avant la mise à jour en mémoire : la liste qui se redessine voit déjà le compte à jour
+  markUnsaved(song.id, quiet ? unsavedPracticeKey : unsavedKey) // avant la mise à jour en mémoire : la liste qui se redessine voit déjà le compte à jour
   Object.assign(song, patch(song))
 }
 
@@ -79,6 +80,7 @@ export const patchSong = (id: string, fields: Partial<Song>) =>
 // Morceaux et guitares modifiés depuis la dernière sauvegarde des réglages (ou la dernière synchro), gardés dans localStorage.
 export const unsavedKey = 'unsavedSongs'
 export const unsavedGuitarsKey = 'unsavedGuitars'
+export const unsavedPracticeKey = 'unsavedPractice' // morceaux dont seul le journal de jeu a changé
 export const unsavedPlanKey = 'unsyncedPlan' // « 1 » : plan de travail changé ici depuis la dernière synchro
 
 // Prévenu à chaque modification faite ici (morceau, guitare, plan) : la synchro s'en sert.
@@ -97,6 +99,7 @@ export const unsavedCount = () => unsavedIds().length
 // « Tout effacer » ne vide que les morceaux ; une sauvegarde vide aussi les guitares.
 export const clearUnsaved = (withGuitars = false) => {
   localStorage.removeItem(unsavedKey)
+  localStorage.removeItem(unsavedPracticeKey)
   if (withGuitars) localStorage.removeItem(unsavedGuitarsKey)
 }
 // Retire seulement ces ids (ceux qui viennent d'être envoyés par la synchro).

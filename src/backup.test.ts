@@ -69,3 +69,13 @@ test('repères placés sur un PDF et marque-page « Arrêté ici » passent par 
   expect(songs['A/B'].settings).toEqual(song.settings)
   expect(applyBackup([base], songs, [])[0]).toMatchObject({ markers: song.markers, settings: song.settings })
 })
+
+test('statusAt et practice : écrits, relus et appliqués ; le journal n’est jamais effacé par une sauvegarde plus ancienne', () => {
+  const saved = { ...base, status: 'done' as const, statusAt: 5, practice: { '2026-12-13': 120 } }
+  const backup = parseBackup(buildBackup([saved])).songs
+  expect(backup['A/B']).toEqual({ status: 'done', statusAt: 5, practice: { '2026-12-13': 120 } })
+  expect(applyBackup([{ ...base, practice: { '2026-12-13': 60, '2026-12-14': 30 } }], backup, [])).toEqual([
+    { ...base, status: 'done', statusAt: 5, practice: { '2026-12-13': 120, '2026-12-14': 30 } },
+  ])
+  expect(applyBackup([{ ...base, practice: { '2026-12-13': 60 } }], { 'A/B': {} }, [])).toEqual([])
+})

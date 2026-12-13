@@ -2,7 +2,7 @@
 import { readReplayPlan, type ReplayPlan, type Song } from './library.ts'
 import { readGuitars, type Guitar } from './guitars.ts'
 
-export const backupFields = ['status', 'playedAt', 'markers', 'split', 'tab', 'settings', 'metronome'] as const
+export const backupFields = ['status', 'playedAt', 'markers', 'split', 'tab', 'settings', 'metronome', 'statusAt', 'practice'] as const
 export type SongSettings = Partial<Pick<Song, (typeof backupFields)[number]>>
 export type Backup = Record<string, SongSettings>
 
@@ -38,6 +38,14 @@ export function latestBackupFile(files: File[]): File | undefined {
     .sort((a, b) => b.lastModified - a.lastModified)[0]
 }
 
+// Journal de jeu : le maximum jour par jour, pour ne rien perdre d'une séance faite sur l'autre appareil.
+export function mergePractice(a: Record<string, number> | undefined, b: Record<string, number> | undefined) {
+  if (!a || !b) return a ?? b
+  const merged = { ...a }
+  for (const [day, seconds] of Object.entries(b)) merged[day] = Math.max(merged[day] ?? 0, seconds)
+  return merged
+}
+
 // Morceaux connus dont les réglages changent avec la sauvegarde. Un morceau modifié ici depuis le dernier
 // export (skip) ou absent de la sauvegarde n'est pas touché ; un champ absent de la sauvegarde est effacé.
 export function applyBackup(songs: Song[], backup: Backup, skip: string[]): Song[] {
@@ -45,6 +53,7 @@ export function applyBackup(songs: Song[], backup: Backup, skip: string[]): Song
     if (skip.includes(song.id) || !Object.hasOwn(backup, song.id)) return []
     const next = { ...song }
     for (const field of backupFields) (next as SongSettings)[field] = backup[song.id][field] as never
+    next.practice = mergePractice(song.practice, backup[song.id].practice)
     const same = backupFields.every((f) => JSON.stringify(song[f]) === JSON.stringify(next[f]))
     return same ? [] : [next]
   })
