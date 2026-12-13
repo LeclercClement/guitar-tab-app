@@ -1,29 +1,57 @@
 // Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
 import type { ReplayPlan, Song } from './library.ts'
+import type { Guitar } from './guitars.ts'
 
 let database: Promise<IDBDatabase> | undefined
 
 function openDatabase() {
   return (database ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('guitartabapp', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('songs', { keyPath: 'id' })
-    request.onsuccess = () => resolve(request.result)
+    // Version 2 : ajoute la table des guitares ; les tables existantes ne sont pas touchées.
+    const request = indexedDB.open('guitartabapp', 2)
+    request.onupgradeneeded = () => {
+      for (const name of ['songs', 'guitars']) {
+        if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' })
+      }
+    }
+    request.onsuccess = () => {
+      // Une nouvelle version de l'appli ouvre la base : on la lui laisse, la prochaine écriture la rouvrira.
+      request.result.onversionchange = () => {
+        request.result.close()
+        database = undefined
+      }
+      resolve(request.result)
+    }
+    request.onblocked = () => reject(new Error('Fermez les autres onglets de l’appli, puis rechargez la page'))
     request.onerror = () => reject(request.error)
   }))
 }
 
 // Résout quand la transaction est validée (écriture durable), pas seulement quand la requête aboutit.
-async function songsStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
-  const transaction = (await openDatabase()).transaction('songs', mode)
-  const request = action(transaction.objectStore('songs'))
+async function inStore<T>(name: 'songs' | 'guitars', mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
+  const transaction = (await openDatabase()).transaction(name, mode)
+  const request = action(transaction.objectStore(name))
   return new Promise<T>((resolve, reject) => {
     transaction.oncomplete = () => resolve(request.result)
     transaction.onerror = transaction.onabort = () => reject(transaction.error)
   })
 }
+const songsStore = <T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) => inStore('songs', mode, action)
 
 export const loadSongs = () => songsStore('readonly', (store) => store.getAll() as IDBRequest<Song[]>)
 export const saveSong = (song: Song) => songsStore('readwrite', (store) => store.put(song))
+
+// Guitares : jamais dans le dossier importé, seulement ici et dans la sauvegarde.
+export const loadGuitars = () => inStore('guitars', 'readonly', (store) => store.getAll() as IDBRequest<Guitar[]>)
+export const saveGuitar = (guitar: Guitar) => inStore('guitars', 'readwrite', (store) => store.put(guitar))
+// Écritures faites par Clément : comptées dans le rappel de sauvegarde (la restauration passe par saveGuitar).
+export async function writeGuitar(guitar: Guitar) {
+  await saveGuitar(guitar)
+  markUnsaved(guitar.id, unsavedGuitarsKey)
+}
+export async function deleteGuitar(id: string) {
+  await inStore('guitars', 'readwrite', (store) => store.delete(id))
+  markUnsaved(id, unsavedGuitarsKey)
+}
 
 // Seul chemin d'écriture depuis l'écran du morceau (repères, réglages) : `patch` est fusionné, dans une même
 // transaction, avec la version enregistrée la plus récente, puis avec le morceau en mémoire (la liste de l'appli
@@ -38,22 +66,28 @@ export async function updateSong(song: Song, patch: (stored: Song) => Partial<So
   Object.assign(song, patch(song))
 }
 
-// Morceaux modifiés depuis la dernière sauvegarde des réglages, gardés dans localStorage.
+// Morceaux et guitares modifiés depuis la dernière sauvegarde des réglages, gardés dans localStorage.
 const unsavedKey = 'unsavedSongs'
-export function unsavedIds(): string[] {
+const unsavedGuitarsKey = 'unsavedGuitars'
+export function unsavedIds(key = unsavedKey): string[] {
   try {
-    const ids = JSON.parse(localStorage.getItem(unsavedKey) ?? '[]')
+    const ids = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(ids) ? ids : []
   } catch {
     return []
   }
 }
+export const unsavedGuitarIds = () => unsavedIds(unsavedGuitarsKey)
 export const unsavedCount = () => unsavedIds().length
-export const clearUnsaved = () => localStorage.removeItem(unsavedKey)
-function markUnsaved(id: string) {
-  const ids = unsavedIds()
+// « Tout effacer » ne vide que les morceaux ; une sauvegarde vide aussi les guitares.
+export const clearUnsaved = (withGuitars = false) => {
+  localStorage.removeItem(unsavedKey)
+  if (withGuitars) localStorage.removeItem(unsavedGuitarsKey)
+}
+function markUnsaved(id: string, key = unsavedKey) {
+  const ids = unsavedIds(key)
   try {
-    if (!ids.includes(id)) localStorage.setItem(unsavedKey, JSON.stringify([...ids, id]))
+    if (!ids.includes(id)) localStorage.setItem(key, JSON.stringify([...ids, id]))
   } catch {
     // stockage plein ou refusé : seul le compteur est faux, l'enregistrement a réussi
   }

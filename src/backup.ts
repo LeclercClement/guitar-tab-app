@@ -1,5 +1,6 @@
 // Sauvegarde des réglages dans un fichier JSON (jamais les fichiers des morceaux), et sa lecture à l'import.
 import type { Song } from './library.ts'
+import { readGuitars, type Guitar } from './guitars.ts'
 
 export const backupFields = ['status', 'playedAt', 'markers', 'split', 'tab', 'settings', 'metronome'] as const
 export type SongSettings = Partial<Pick<Song, (typeof backupFields)[number]>>
@@ -8,13 +9,14 @@ export type Backup = Record<string, SongSettings>
 export const backupFileName = 'GuitarTabApp - sauvegarde.json'
 
 // Seuls les champs présents ; un morceau sans réglage est écrit vide, pour qu'un retour à « À travailler » soit transmis.
-export function buildBackup(songs: Song[], savedAt = new Date()): string {
+// Les guitares n'existent que dans le navigateur : elles sont écrites telles quelles (clé absente s'il n'y en a pas).
+export function buildBackup(songs: Song[], guitars: Guitar[] = [], savedAt = new Date()): string {
   const entries = songs.map((song) => [song.id, Object.fromEntries(backupFields.filter((field) => song[field] !== undefined).map((field) => [field, song[field]]))])
-  return JSON.stringify({ app: 'GuitarTabApp', version: 1, savedAt: savedAt.toISOString(), songs: Object.fromEntries(entries) })
+  return JSON.stringify({ app: 'GuitarTabApp', version: 1, savedAt: savedAt.toISOString(), songs: Object.fromEntries(entries), ...(guitars.length && { guitars }) })
 }
 
 // Lève une erreur si le fichier n'est pas une sauvegarde lisible de cette version.
-export function parseBackup(text: string): Backup {
+export function parseBackup(text: string): { songs: Backup; guitars: Guitar[] } {
   const data = JSON.parse(text)
   if (data?.app !== 'GuitarTabApp' || data.version !== 1 || typeof data.songs !== 'object' || !data.songs || Array.isArray(data.songs)) {
     throw new Error('sauvegarde inconnue')
@@ -25,7 +27,7 @@ export function parseBackup(text: string): Backup {
     const { markers, ...rest } = settings as SongSettings
     return [[id, Array.isArray(markers) ? { ...rest, markers } : rest]]
   })
-  return Object.fromEntries(entries)
+  return { songs: Object.fromEntries(entries), guitars: readGuitars(data.guitars) }
 }
 
 // Le fichier GuitarTabApp*.json le plus récent posé à la racine du dossier choisi.

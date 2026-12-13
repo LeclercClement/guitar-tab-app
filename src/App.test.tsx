@@ -18,6 +18,11 @@ vi.mock('./storage.ts', () => ({
   unsavedIds: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]'),
   unsavedCount: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]').length,
   clearUnsaved: () => localStorage.removeItem('unsavedSongs'),
+  loadGuitars: vi.fn(async () => []),
+  saveGuitar: vi.fn(async () => {}),
+  writeGuitar: vi.fn(async () => {}),
+  deleteGuitar: vi.fn(async () => {}),
+  unsavedGuitarIds: () => JSON.parse(localStorage.getItem('unsavedGuitars') ?? '[]'),
 }))
 
 afterEach(() => {
@@ -304,4 +309,19 @@ test('À rejouer : au lancement, une liste entièrement cochée est retirée', a
   render(<App />)
   const card = await screen.findByRole('region', { name: 'À rejouer' })
   await waitFor(() => expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Quatre', 'Un', 'Deux']))
+})
+
+test('« Mes guitares » ouvre la page, « Morceaux » revient à la bibliothèque', async () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Mes guitares' }))
+  expect(location.hash).toBe('#guitares')
+  expect(await screen.findByRole('heading', { name: 'Aucune guitare pour l’instant' })).toBeTruthy()
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {
+    history.replaceState(null, '', '/')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Morceaux' }))
+  expect(back).toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Morceaux' })).toBeTruthy()
+  back.mockRestore()
 })

@@ -2197,3 +2197,370 @@ a.icon-button {
     white-space: nowrap;
   }
 }
+
+/* Mes guitares */
+.sidebar-guitars {
+  display: none;
+}
+
+@media (min-width: 1000px) and (orientation: landscape) {
+  .sidebar-guitars {
+    display: flex;
+    margin-top: 24px;
+  }
+
+  .sidebar-guitars .monogram {
+    background: var(--fill);
+    color: var(--text);
+  }
+}
+
+.bar-spacer {
+  flex: none;
+  width: 44px;
+}
+
+.guitars .song-bar .song-title {
+  outline: none;
+}
+
+.guitars-content > section,
+.guitars-content > details {
+  margin-top: 24px;
+}
+
+.guitar-panel {
+  margin: 0;
+  padding: 4px 16px;
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  list-style: none;
+}
+
+.panel-title {
+  margin: 12px 0 4px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px;
+  margin: 8px 0 12px;
+}
+
+.tiles div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+
+.tiles dd {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tiles dt,
+.guitar-detail,
+.history-date,
+.history-duration {
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.guitar-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guitar-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.guitar-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0 12px 16px;
+  text-align: left;
+}
+
+.guitar-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.guitar-name {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.guitar-name,
+.guitar-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tinted-button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 12px;
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.guitar-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-block: 12px 16px;
+}
+
+.guitar-summary p {
+  margin: 0;
+}
+
+.guitar-summary .filled-button {
+  margin-top: 12px;
+}
+
+.history li + li {
+  border-top: 0.5px solid var(--separator);
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: 7.5em 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  text-align: left;
+}
+
+.history-set {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.guitar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th,
+.stats-table td {
+  height: 44px;
+  padding: 0 8px 0 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.stats-table tr + tr > * {
+  border-top: 0.5px solid var(--separator);
+}
+
+.stats-table th {
+  font-weight: 600;
+}
+
+.stats-duration {
+  width: 40%;
+}
+
+.stats-bar {
+  display: block;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.stats-details summary,
+.archived summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.archived summary {
+  color: var(--secondary);
+}
+
+.archived .guitar-list {
+  margin-top: 8px;
+}
+
+/* Feuilles de saisie : même dialogue que les confirmations, champs alignés à gauche */
+.sheet {
+  width: min(480px, calc(100vw - 40px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.sheet h2 {
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.field input {
+  min-height: 44px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-m);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px; /* pas de zoom sur iPad */
+  font-weight: 400;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.guitar-kind {
+  max-width: none;
+  margin-bottom: 12px;
+}
+
+.stars {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.stars legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.stars label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.stars input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stars svg {
+  fill: none;
+}
+
+.stars:has(:checked) svg {
+  fill: currentColor;
+}
+
+.stars label:has(:checked) ~ label svg {
+  fill: none;
+}
+
+.stars label:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-m);
+}
+
+.sheet-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 0.9375rem;
+}
+
+.sheet-error:empty {
+  display: none;
+}
+
+.sheet-delete {
+  display: block;
+  margin: 12px auto 0;
+}
+
+@media (max-width: 479px) {
+  .change-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .history-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .history-date {
+    grid-column: 1 / -1;
+    margin-bottom: -10px;
+    padding-top: 8px;
+  }
+}

@@ -59,7 +59,7 @@ test('playedLabel en jours calendaires locaux', () => {
 
 test('playedAt : sauvegardé, relu, appliqué et gardé au réimport', () => {
   const a = song('A', 'done', 42)
-  const backup = parseBackup(buildBackup([a]))
+  const backup = parseBackup(buildBackup([a])).songs
   expect(backup.A.playedAt).toBe(42)
   expect(applyBackup([song('A', 'done')], backup, [])[0].playedAt).toBe(42)
   expect(importedSong({ id: 'A', artist: 'A', name: 'A', tabs: [] }, a, [], undefined).playedAt).toBe(42)

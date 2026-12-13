@@ -30,9 +30,11 @@ import {
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, clearUnsaved, copyFile, loadReplayPlan, loadSongs, removeFiles, removeSong, saveReplayPlan, saveSong, setPlayed, unsavedCount, unsavedIds, updateSong } from './storage.ts'
+import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView from './SongView.tsx'
+import GuitarsView, { GuitarIcon } from './Guitars.tsx'
+import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
 import { usePreview } from './Preview.tsx'
 import { registerServiceWorker } from './update.ts'
 
@@ -40,7 +42,7 @@ const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirector
 const selectedKey = 'selectedSong'
 const installDismissedKey = 'installHintDismissed'
 const lastSyncKey = 'settingsSyncedAt' // dernier export ou dernière sauvegarde appliquée sur cet appareil
-const reminderDismissedKey = 'unsavedReminderDismissed' // nombre de morceaux modifiés à la fermeture du rappel
+const reminderDismissedKey = 'unsavedReminderDismissed' // nombre de morceaux et guitares modifiés à la fermeture du rappel
 
 const texts = {
   noSongs: 'Aucun morceau trouvé dans ce dossier. Choisissez le dossier Guitare, organisé en Artiste/Morceau.',
@@ -152,6 +154,9 @@ function App() {
   const [reminderDismissed, setReminderDismissed] = useState(() => Number(localStorage.getItem(reminderDismissedKey)))
   // Le morceau ouvert vient de l'adresse (#morceau=…) : Précédent, ⌘[ et le rechargement fonctionnent.
   const [openId, setOpenId] = useState(() => songIdFromHash(location.hash))
+  // Page « Mes guitares » (#guitares, ou #guitares/<id> pour une guitare) : null sur la bibliothèque.
+  const [route, setRoute] = useState(() => guitarsRoute(location.hash))
+  const [guitars, setGuitars] = useState<Guitar[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   // Recherche et filtre : gardés tant que l'appli est ouverte, jamais enregistrés.
   const [query, setQuery] = useState('')
@@ -212,9 +217,12 @@ function App() {
     if (loaded.length) checkPersistence()
   }
 
+  const reloadGuitars = async () => setGuitars(await loadGuitars())
+
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- chargement asynchrone depuis IndexedDB, au lancement seulement
     reloadSongs().catch(() => setSongs([]))
+    reloadGuitars().catch(() => {})
   }, [])
 
   // Au lancement, la liste défile jusqu'au morceau retenu.
@@ -244,7 +252,10 @@ function App() {
   }, [replayIds, plan, songs, importing])
 
   useEffect(() => {
-    const onNavigate = () => setOpenId(songIdFromHash(location.hash))
+    const onNavigate = () => {
+      setOpenId(songIdFromHash(location.hash))
+      setRoute(guitarsRoute(location.hash))
+    }
     // popstate suffit : il est aussi émis quand l'adresse change d'ancre (Précédent, saisie dans la barre).
     window.addEventListener('popstate', onNavigate)
     return () => window.removeEventListener('popstate', onNavigate)
@@ -269,13 +280,13 @@ function App() {
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && openId === null && canPickFolder) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && !importing && openId === null && !route && canPickFolder) {
         event.preventDefault()
         inputRef.current?.click()
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && searchRef.current && openId === null) {
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && searchRef.current && openId === null && !route) {
         event.preventDefault()
         searchRef.current.focus()
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && !event.repeat && !dialogRef.current?.open && !importing && openId === null && songs?.length) {
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && !event.repeat && !document.querySelector('dialog[open]') && !importing && openId === null && (songs?.length || guitars.length)) {
         event.preventDefault()
         saveBackup()
       } else if (event.key === 'Escape' && importing) {
@@ -284,8 +295,8 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- saveBackup ne dépend que de songs
-  }, [importing, openId, songs])
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- saveBackup ne dépend que de songs et guitars
+  }, [importing, openId, songs, route, guitars])
 
   function cancelImport() {
     cancelRef.current = true
@@ -325,19 +336,22 @@ function App() {
     // Réglages sauvegardés : restaurés pour les morceaux ajoutés par cet import et, si le fichier est plus récent
     // que la dernière synchronisation de cet appareil, pour les morceaux connus non modifiés ici depuis le dernier export.
     let backup: Backup = {}
+    let savedGuitars: Guitar[] = []
     let badBackup = false
     const backupFile = latestBackupFile(files)
     if (backupFile) {
       try {
-        backup = parseBackup(await backupFile.text())
+        ;({ songs: backup, guitars: savedGuitars } = parseBackup(await backupFile.text()))
       } catch {
         badBackup = true
       }
     }
     let restored = 0
     let synced: Song[] = []
+    let guitarsToRestore: Guitar[] = []
     if (backupFile && !badBackup && backupFile.lastModified > Number(localStorage.getItem(lastSyncKey) ?? 0)) {
       synced = applyBackup(groups.flatMap((g) => known.get(g.id) ?? []), backup, unsavedIds()) // pas les morceaux retirés
+      guitarsToRestore = applyGuitarBackup(guitars, savedGuitars, unsavedGuitarIds())
       for (const song of synced) Object.assign(known.get(song.id)!, song) // même objet que la liste : updateSong pendant la copie le garde
     }
 
@@ -372,8 +386,10 @@ function App() {
     try {
       for (const song of synced) await saveSong(known.get(song.id)!)
       restored += synced.length
+      for (const guitar of guitarsToRestore) await saveGuitar(guitar)
+      if (guitarsToRestore.length) await reloadGuitars()
       // Heure du fichier, pas de l'appareil : une sauvegarde plus récente arrivée en retard par iCloud sera appliquée.
-      if (synced.length) localStorage.setItem(lastSyncKey, String(backupFile!.lastModified))
+      if (synced.length || guitarsToRestore.length) localStorage.setItem(lastSyncKey, String(backupFile!.lastModified))
       // Un morceau n'est enregistré qu'une fois tous ses fichiers copiés : Annuler garde les morceaux complets.
       songs: for (const { group, old, all, youtubeUrl, toCopy, stale } of plans) {
         const failedHere = new Set<File>() // supprimés par le Worker en cas d'échec
@@ -419,6 +435,7 @@ function App() {
         text += notRemovedText
         if (failed.length) text += ` Fichiers illisibles, non importés : ${failed.join(', ')}.`
         if (restored) text += ` Réglages restaurés pour ${plural(restored, 'morceau', 'morceaux')}.`
+        if (guitarsToRestore.length) text += ` ${plural(guitarsToRestore.length, 'guitare restaurée', 'guitares restaurées')}.`
         if (badBackup) text += ` ${texts.badBackup}`
         setNotice({ text, alert: notRemoved.length > 0 || wrongFolder || badBackup })
       }
@@ -479,6 +496,19 @@ function App() {
     setOpenId(song.id)
   }
 
+  function openGuitars(id?: string) {
+    history.pushState({ fromList: true }, '', guitarsHash(id))
+    setRoute({ id: id ?? null })
+  }
+
+  // Retour d'une guitare vers la liste des guitares, ou de la liste vers la bibliothèque.
+  function closeGuitars() {
+    const target = route?.id ? guitarsHash() : location.pathname + location.search
+    if ((history.state as { fromList?: boolean } | null)?.fromList) history.back()
+    else history.replaceState(null, '', target)
+    setRoute(route?.id ? { id: null } : null)
+  }
+
   // Revient à l'entrée précédente si c'est la liste, sinon remplace l'adresse : jamais d'entrée en double.
   function closeSong() {
     if ((history.state as { fromList?: boolean } | null)?.fromList) history.back()
@@ -527,13 +557,13 @@ function App() {
     menuRef.current?.hidePopover?.()
     const fail = (error: Error) => setNotice({ text: `La sauvegarde a échoué : ${error.message}.`, alert: true })
     const done = () => {
-      clearUnsaved()
+      clearUnsaved(true)
       localStorage.setItem(lastSyncKey, String(Date.now()))
       resetReminder()
       setNotice({ text: texts.saved })
     }
     try {
-      const file = new File([buildBackup(songs ?? [])], backupFileName, { type: 'application/json' })
+      const file = new File([buildBackup(songs ?? [], guitars)], backupFileName, { type: 'application/json' })
       if (window.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
         navigator.share({ files: [file] }).then(done, (error: Error) => error.name !== 'AbortError' && fail(error))
         return
@@ -550,8 +580,8 @@ function App() {
   }
 
   function dismissReminder() {
-    localStorage.setItem(reminderDismissedKey, String(unsaved))
-    setReminderDismissed(unsaved)
+    localStorage.setItem(reminderDismissedKey, String(unsaved + unsavedGuitars))
+    setReminderDismissed(unsaved + unsavedGuitars)
   }
 
   function dismissInstallHint() {
@@ -561,6 +591,18 @@ function App() {
 
   const hasSongs = !!songs?.length
   const unsaved = unsavedCount() // relu à chaque rendu : SongView et le rond d'état passent par updateSong
+  const unsavedGuitars = unsavedGuitarIds().length
+  // Les guitares n'existent que dans le navigateur : le rappel vient dès la première modification.
+  const reminder = !importing && (unsaved >= 5 || unsavedGuitars > 0) && unsaved + unsavedGuitars > reminderDismissed && (
+    <div className="banner">
+      <InfoIcon />
+      <p>{unsavedText(unsaved, unsavedGuitars)}</p>
+      <button className="text-button" onClick={saveBackup}>
+        Sauvegarder
+      </button>
+      <CloseButton onClick={dismissReminder} />
+    </div>
+  )
   // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
   const sections: { artist: string; songs: Song[] }[] = []
   const shown = songs && filterSongs(songs, query, filter)
@@ -575,6 +617,7 @@ function App() {
   const canReplace = replayOrder(songs ?? []).length > replay.length
 
   if (openSong) return <SongView key={openSong.id} song={openSong} onBack={closeSong} />
+  if (route) return <GuitarsView guitars={guitars} guitarId={route.id} onBack={closeGuitars} onOpen={openGuitars} onChanged={reloadGuitars} banner={reminder} />
   if (openId !== null && songs === null) return null // la bibliothèque se charge
 
   return (
@@ -582,9 +625,12 @@ function App() {
       <header className="bar">
         <div className="column bar-content">
           <h1>Morceaux</h1>
-          {hasSongs && (
+          <button className="icon-button more-button" aria-label="Mes guitares" title="Mes guitares" onClick={() => openGuitars()}>
+            <GuitarIcon />
+          </button>
+          {(hasSongs || guitars.length > 0) && (
             <>
-              {canPickFolder && (
+              {hasSongs && canPickFolder && (
                 <button className="reimport-button" aria-keyshortcuts="Meta+O" disabled={importing} onClick={() => inputRef.current?.click()}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 12a9 9 0 1 1-2.6-6.4" />
@@ -604,15 +650,17 @@ function App() {
                 <button className="menu-item" aria-keyshortcuts="Meta+S" onClick={saveBackup}>
                   Sauvegarder les réglages…
                 </button>
-                <button
-                  className="menu-item destructive-text"
-                  onClick={() => {
-                    menuRef.current?.hidePopover()
-                    dialogRef.current?.showModal()
-                  }}
-                >
-                  Tout effacer…
-                </button>
+                {hasSongs && (
+                  <button
+                    className="menu-item destructive-text"
+                    onClick={() => {
+                      menuRef.current?.hidePopover()
+                      dialogRef.current?.showModal()
+                    }}
+                  >
+                    Tout effacer…
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -661,16 +709,7 @@ function App() {
           </div>
         )}
 
-        {hasSongs && !importing && unsaved >= 5 && unsaved > reminderDismissed && (
-          <div className="banner">
-<InfoIcon />
-            <p>{plural(unsaved, 'morceau a', 'morceaux ont')} des réglages non sauvegardés.</p>
-            <button className="text-button" onClick={saveBackup}>
-              Sauvegarder
-            </button>
-            <CloseButton onClick={dismissReminder} />
-          </div>
-        )}
+        {reminder}
 
         {progress ? (
           <section className="progress" aria-labelledby="progress-title">
@@ -736,6 +775,12 @@ function App() {
                   ))}
                 </div>
               )}
+              <button className="artist sidebar-guitars" onClick={() => openGuitars()}>
+                <span className="monogram" aria-hidden="true">
+                  <GuitarIcon size={18} />
+                </span>
+                <span className="artist-name">Mes guitares</span>
+              </button>
             </nav>
             <p className="visually-hidden" aria-live="polite">
               {announce}
