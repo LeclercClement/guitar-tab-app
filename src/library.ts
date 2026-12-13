@@ -297,6 +297,12 @@ export const replaySize = 3
 export const replayOrder = (songs: Song[]) =>
   songs.filter((s) => s.status === 'done').sort((a, b) => (a.playedAt ?? -1) - (b.playedAt ?? -1) || bySong(a, b))
 
+// Plan lu depuis localStorage ou la synchro : null s'il n'a pas la bonne forme.
+export function readReplayPlan(value: unknown): ReplayPlan | null {
+  const plan = value as ReplayPlan | null
+  return Array.isArray(plan?.ids) && typeof plan.drawnAt === 'number' && Array.isArray(plan.skipped) ? plan : null
+}
+
 export const drawReplay = (songs: Song[], now: number): ReplayPlan => ({
   ids: replayOrder(songs).slice(0, replaySize).map((s) => s.id),
   drawnAt: now,

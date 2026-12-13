@@ -1,5 +1,5 @@
 // Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
-import type { ReplayPlan, Song } from './library.ts'
+import { readReplayPlan, type ReplayPlan, type Song } from './library.ts'
 import type { Guitar } from './guitars.ts'
 
 let database: Promise<IDBDatabase> | undefined
@@ -48,9 +48,10 @@ export async function writeGuitar(guitar: Guitar) {
   await saveGuitar(guitar)
   markUnsaved(guitar.id, unsavedGuitarsKey)
 }
-export async function deleteGuitar(id: string) {
+// `mark` à false : suppression venue de la synchro, qui ne doit pas être renvoyée.
+export async function deleteGuitar(id: string, mark = true) {
   await inStore('guitars', 'readwrite', (store) => store.delete(id))
-  markUnsaved(id, unsavedGuitarsKey)
+  if (mark) markUnsaved(id, unsavedGuitarsKey)
 }
 
 // Seul chemin d'écriture depuis l'écran du morceau (repères, réglages) : `patch` est fusionné, dans une même
@@ -66,9 +67,23 @@ export async function updateSong(song: Song, patch: (stored: Song) => Partial<So
   Object.assign(song, patch(song))
 }
 
-// Morceaux et guitares modifiés depuis la dernière sauvegarde des réglages, gardés dans localStorage.
-const unsavedKey = 'unsavedSongs'
-const unsavedGuitarsKey = 'unsavedGuitars'
+// Réglages reçus par la synchro : seuls ces champs changent (jamais les fichiers), lus et écrits dans une même
+// transaction, sans marquer le morceau comme modifié ici.
+export const patchSong = (id: string, fields: Partial<Song>) =>
+  songsStore('readwrite', (store) => {
+    const request = store.get(id)
+    request.onsuccess = () => request.result && store.put({ ...request.result, ...fields })
+    return request
+  })
+
+// Morceaux et guitares modifiés depuis la dernière sauvegarde des réglages (ou la dernière synchro), gardés dans localStorage.
+export const unsavedKey = 'unsavedSongs'
+export const unsavedGuitarsKey = 'unsavedGuitars'
+export const unsavedPlanKey = 'unsyncedPlan' // « 1 » : plan de travail changé ici depuis la dernière synchro
+
+// Prévenu à chaque modification faite ici (morceau, guitare, plan) : la synchro s'en sert.
+let onLocalChange: ((key: string, id: string) => void) | undefined
+export const watchLocalChanges = (listener: typeof onLocalChange) => (onLocalChange = listener)
 export function unsavedIds(key = unsavedKey): string[] {
   try {
     const ids = JSON.parse(localStorage.getItem(key) ?? '[]')
@@ -84,6 +99,10 @@ export const clearUnsaved = (withGuitars = false) => {
   localStorage.removeItem(unsavedKey)
   if (withGuitars) localStorage.removeItem(unsavedGuitarsKey)
 }
+// Retire seulement ces ids (ceux qui viennent d'être envoyés par la synchro).
+export function forgetUnsaved(ids: string[], key: string) {
+  writeJson(key, unsavedIds(key).filter((id) => !ids.includes(id)))
+}
 function markUnsaved(id: string, key = unsavedKey) {
   const ids = unsavedIds(key)
   try {
@@ -91,9 +110,10 @@ function markUnsaved(id: string, key = unsavedKey) {
   } catch {
     // stockage plein ou refusé : seul le compteur est faux, l'enregistrement a réussi
   }
+  onLocalChange?.(key, id)
 }
 
-// Plan « À rejouer » et dates remplacées, propres à cet appareil (jamais dans la sauvegarde).
+// Plan « À rejouer » (synchronisé, pas dans la sauvegarde manuelle) et dates remplacées (propres à cet appareil).
 const planKey = 'replayPlan'
 const previousKey = 'playedPrevious'
 const readJson = (key: string) => {
@@ -111,11 +131,14 @@ const writeJson = (key: string, value: unknown) => {
   }
 }
 
-export function loadReplayPlan(): ReplayPlan | null {
-  const plan = readJson(planKey)
-  return Array.isArray(plan?.ids) && typeof plan.drawnAt === 'number' && Array.isArray(plan.skipped) ? plan : null
+export const loadReplayPlan = () => readReplayPlan(readJson(planKey))
+// `mark` à false : plan reçu par la synchro.
+export function saveReplayPlan(plan: ReplayPlan, mark = true) {
+  writeJson(planKey, plan)
+  if (!mark) return
+  writeJson(unsavedPlanKey, 1)
+  onLocalChange?.(unsavedPlanKey, '')
 }
-export const saveReplayPlan = (plan: ReplayPlan) => writeJson(planKey, plan)
 
 // Seule écriture de playedAt : une case cochée (maintenant) ou décochée (date précédente remise, ou champ retiré).
 export async function setPlayed(song: Song, played: boolean, update = updateSong) {

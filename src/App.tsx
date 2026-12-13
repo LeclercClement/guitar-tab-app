@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
 import './App.css'
 import {
   bySong,
@@ -37,6 +37,7 @@ import GuitarsView, { GuitarIcon } from './Guitars.tsx'
 import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
 import { usePreview } from './Preview.tsx'
 import { registerServiceWorker } from './update.ts'
+import { blockSync, disableSync, enableSync, startSync, subscribeSync, syncedAt, syncNow, syncStatus } from './sync.ts'
 
 const canPickFolder = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype
 const selectedKey = 'selectedSong'
@@ -56,6 +57,18 @@ const texts = {
   saved: 'Réglages sauvegardés. Gardez le fichier à la racine du dossier Guitare dans iCloud Drive : ils seront restaurés si vous réinstallez l’appli.',
   badBackup: 'Fichier de sauvegarde illisible : réglages non restaurés.',
   installMac: 'Pour garder vos morceaux sur ce Mac, ajoutez l’appli au Dock : Fichier, puis « Ajouter au Dock ».',
+  syncToken: 'La synchronisation est arrêtée : GitHub refuse le jeton (expiré ou révoqué).',
+  tokenRefused: 'GitHub refuse ce jeton. Vérifiez qu’il a la permission Gists en lecture et écriture.',
+  enableFailed: 'Activation impossible pour l’instant. Vérifiez la connexion, puis réessayez.',
+}
+
+const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' })
+function syncText(status: ReturnType<typeof syncStatus>, at: number | null) {
+  if (status === 'syncing') return 'Synchronisation…'
+  if (status === 'offline') return 'En attente du réseau : les modifications partiront au retour de la connexion.'
+  if (status === 'error') return 'La dernière synchronisation a échoué. Nouvel essai à la prochaine modification.'
+  if (status === 'token') return texts.syncToken
+  return at ? `Synchronisé à ${timeFormat.format(at)}.` : 'Synchronisé.'
 }
 
 interface Progress {
@@ -186,6 +199,12 @@ function App() {
 
   useEffect(() => registerServiceWorker((apply) => setApplyUpdate(() => apply)), [])
 
+  // Synchro entre appareils : les réglages reçus d'ailleurs sont relus depuis le stockage.
+  const sync = useSyncExternalStore(subscribeSync, syncStatus)
+  const syncDialogRef = useRef<HTMLDialogElement>(null)
+  const [syncError, setSyncError] = useState('')
+  const [enabling, setEnabling] = useState(false)
+
   useEffect(() => {
     if (!missing) return
     removeDialogRef.current!.returnValue = '' // sinon Échap reprend la réponse d'une ouverture précédente
@@ -225,6 +244,16 @@ function App() {
     reloadGuitars().catch(() => {})
   }, [])
 
+  useEffect(
+    () =>
+      startSync(() => {
+        reloadSongs().catch(() => {})
+        reloadGuitars().catch(() => {})
+        setPlanState(loadReplayPlan())
+      }),
+    [],
+  )
+
   // Au lancement, la liste défile jusqu'au morceau retenu.
   const loaded = songs !== null
   useEffect(() => {
@@ -243,12 +272,16 @@ function App() {
   const replay = songs && plan ? replayList(songs, plan) : []
   const replayIds = replay.map((s) => s.id).join('\n')
   const importing = progress !== null || missing !== null
+  useEffect(() => blockSync(importing), [importing])
   useEffect(() => {
     // Pas avant le chargement de la bibliothèque ni pendant un import : la liste serait vide et le plan effacé.
     if (!songs || importing) return
+    if (!plan || replayIds === plan.ids.join('\n')) return
+    // Recalage fait pareil sur chaque appareil : pas une modification à synchroniser.
+    const next = { ...plan, ids: replayIds ? replayIds.split('\n') : [] }
+    saveReplayPlan(next, false)
     // oxlint-disable-next-line react/set-state-in-effect -- retient les lignes complétées dans localStorage
-    if (plan && replayIds !== plan.ids.join('\n')) setPlan({ ...plan, ids: replayIds ? replayIds.split('\n') : [] })
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- setPlan ne change que plan
+    setPlanState(next)
   }, [replayIds, plan, songs, importing])
 
   useEffect(() => {
@@ -557,7 +590,7 @@ function App() {
     menuRef.current?.hidePopover?.()
     const fail = (error: Error) => setNotice({ text: `La sauvegarde a échoué : ${error.message}.`, alert: true })
     const done = () => {
-      clearUnsaved(true)
+      if (sync === 'off') clearUnsaved(true) // sinon la liste sert encore à la synchro
       localStorage.setItem(lastSyncKey, String(Date.now()))
       resetReminder()
       setNotice({ text: texts.saved })
@@ -579,6 +612,23 @@ function App() {
     }
   }
 
+  function openSyncDialog() {
+    menuRef.current?.hidePopover?.()
+    setSyncError('')
+    syncDialogRef.current?.showModal()
+  }
+
+  async function submitToken(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = String(new FormData(event.currentTarget).get('token')).trim()
+    setEnabling(true)
+    setSyncError('')
+    const result = await enableSync(token)
+    setEnabling(false)
+    if (result === 'ok') syncDialogRef.current?.close()
+    else setSyncError(result === 'token' ? texts.tokenRefused : texts.enableFailed)
+  }
+
   function dismissReminder() {
     localStorage.setItem(reminderDismissedKey, String(unsaved + unsavedGuitars))
     setReminderDismissed(unsaved + unsavedGuitars)
@@ -593,7 +643,7 @@ function App() {
   const unsaved = unsavedCount() // relu à chaque rendu : SongView et le rond d'état passent par updateSong
   const unsavedGuitars = unsavedGuitarIds().length
   // Les guitares n'existent que dans le navigateur : le rappel vient dès la première modification.
-  const reminder = !importing && (unsaved >= 5 || unsavedGuitars > 0) && unsaved + unsavedGuitars > reminderDismissed && (
+  const reminder = !importing && sync === 'off' && (unsaved >= 5 || unsavedGuitars > 0) && unsaved + unsavedGuitars > reminderDismissed && (
     <div className="banner">
       <InfoIcon />
       <p>{unsavedText(unsaved, unsavedGuitars)}</p>
@@ -601,6 +651,15 @@ function App() {
         Sauvegarder
       </button>
       <CloseButton onClick={dismissReminder} />
+    </div>
+  )
+  const syncAlert = sync === 'token' && !importing && (
+    <div className="banner banner-error">
+      <WarningIcon />
+      <p>{texts.syncToken}</p>
+      <button className="text-button" onClick={openSyncDialog}>
+        Renouveler
+      </button>
     </div>
   )
   // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
@@ -617,7 +676,7 @@ function App() {
   const canReplace = replayOrder(songs ?? []).length > replay.length
 
   if (openSong) return <SongView key={openSong.id} song={openSong} onBack={closeSong} />
-  if (route) return <GuitarsView guitars={guitars} guitarId={route.id} onBack={closeGuitars} onOpen={openGuitars} onChanged={reloadGuitars} banner={reminder} />
+  if (route) return <GuitarsView guitars={guitars} guitarId={route.id} onBack={closeGuitars} onOpen={openGuitars} onChanged={reloadGuitars} banner={syncAlert || reminder} />
   if (openId !== null && songs === null) return null // la bibliothèque se charge
 
   return (
@@ -628,42 +687,43 @@ function App() {
           <button className="icon-button more-button" aria-label="Mes guitares" title="Mes guitares" onClick={() => openGuitars()}>
             <GuitarIcon />
           </button>
-          {(hasSongs || guitars.length > 0) && (
-            <>
-              {hasSongs && canPickFolder && (
-                <button className="reimport-button" aria-keyshortcuts="Meta+O" disabled={importing} onClick={() => inputRef.current?.click()}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 12a9 9 0 1 1-2.6-6.4" />
-                    <path d="M21 4v5h-5" />
-                  </svg>
-                  Réimporter
-                </button>
-              )}
-              <button className="icon-button more-button" popoverTarget="menu" aria-label="Plus d’options" disabled={importing}>
-                <svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true">
-                  <circle cx="2" cy="2" r="2" />
-                  <circle cx="9" cy="2" r="2" />
-                  <circle cx="16" cy="2" r="2" />
-                </svg>
-              </button>
-              <div id="menu" popover="auto" ref={menuRef} className="menu">
-                <button className="menu-item" aria-keyshortcuts="Meta+S" onClick={saveBackup}>
-                  Sauvegarder les réglages…
-                </button>
-                {hasSongs && (
-                  <button
-                    className="menu-item destructive-text"
-                    onClick={() => {
-                      menuRef.current?.hidePopover()
-                      dialogRef.current?.showModal()
-                    }}
-                  >
-                    Tout effacer…
-                  </button>
-                )}
-              </div>
-            </>
+          {hasSongs && canPickFolder && (
+            <button className="reimport-button" aria-keyshortcuts="Meta+O" disabled={importing} onClick={() => inputRef.current?.click()}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                <path d="M21 4v5h-5" />
+              </svg>
+              Réimporter
+            </button>
           )}
+          <button className="icon-button more-button" popoverTarget="menu" aria-label="Plus d’options" disabled={importing}>
+            <svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true">
+              <circle cx="2" cy="2" r="2" />
+              <circle cx="9" cy="2" r="2" />
+              <circle cx="16" cy="2" r="2" />
+            </svg>
+          </button>
+          <div id="menu" popover="auto" ref={menuRef} className="menu">
+            <button className="menu-item" onClick={openSyncDialog}>
+              Synchronisation…
+            </button>
+            {(hasSongs || guitars.length > 0) && (
+              <button className="menu-item" aria-keyshortcuts="Meta+S" onClick={saveBackup}>
+                Sauvegarder les réglages…
+              </button>
+            )}
+            {hasSongs && (
+              <button
+                className="menu-item destructive-text"
+                onClick={() => {
+                  menuRef.current?.hidePopover()
+                  dialogRef.current?.showModal()
+                }}
+              >
+                Tout effacer…
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -709,6 +769,7 @@ function App() {
           </div>
         )}
 
+        {syncAlert}
         {reminder}
 
         {progress ? (
@@ -937,6 +998,50 @@ function App() {
             Tout effacer
           </button>
         </div>
+      </dialog>
+
+      <dialog ref={syncDialogRef} aria-labelledby="sync-title" className="confirm sheet">
+        <h2 id="sync-title">Synchronisation</h2>
+        <p className="secondary">
+          Mêmes réglages sur le Mac et l’iPad : états, repères, réglages des lecteurs, métronome, plan de travail et
+          guitares. Les fichiers des morceaux restent sur chaque appareil.
+        </p>
+        {sync === 'off' || sync === 'token' ? (
+          <form onSubmit={submitToken}>
+            <label className="field">
+              Jeton GitHub (permission Gists)
+              <input name="token" type="password" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="github_pat_…" />
+            </label>
+            <a className="link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
+              Créer un jeton sur GitHub
+            </a>
+            <p role="alert" className="sync-error">
+              {syncError}
+            </p>
+            <div className="confirm-actions">
+              <button type="button" className="text-button" onClick={() => syncDialogRef.current?.close()}>
+                Annuler
+              </button>
+              <button className="filled-button" disabled={enabling}>
+                {enabling ? 'Activation…' : sync === 'token' ? 'Remplacer le jeton' : 'Activer'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p role="status" className="sync-state">
+              {syncText(sync, syncedAt())}
+            </p>
+            <div className="confirm-actions">
+              <button className="text-button destructive-text" onClick={disableSync}>
+                Désactiver
+              </button>
+              <button className="filled-button" disabled={sync === 'syncing'} onClick={() => syncNow()}>
+                Synchroniser
+              </button>
+            </div>
+          </>
+        )}
       </dialog>
 
       <dialog ref={removeDialogRef} aria-labelledby="remove-title" className="confirm" onClose={onRemoveDialogClose}>

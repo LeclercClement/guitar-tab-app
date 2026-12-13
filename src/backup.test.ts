@@ -12,7 +12,7 @@ test('buildBackup : seuls les réglages présents, sans les fichiers, morceau sa
     savedAt: '1970-01-01T00:00:00.000Z',
     songs: { 'A/B': { status: 'done', tab: 'b.pdf' }, C: {} },
   })
-  expect(parseBackup(text)).toEqual({ songs: { 'A/B': { status: 'done', tab: 'b.pdf' }, C: {} }, guitars: [] })
+  expect(parseBackup(text)).toEqual({ songs: { 'A/B': { status: 'done', tab: 'b.pdf' }, C: {} }, guitars: [], plan: null })
 })
 
 test('parseBackup refuse un JSON invalide, une autre appli ou une autre version', () => {

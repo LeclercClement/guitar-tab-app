@@ -31,6 +31,7 @@ Reprises de `docs/features/features.md`. Clément choisit l'ordre.
 - [ ] **Suggestions** : proposer des vidéos YouTube du même artiste ou similaires, absentes de la bibliothèque. À trancher avant de lancer : la recherche YouTube demande une clé d'API et un appel réseau à un service tiers, ce que CLAUDE.md exclut aujourd'hui (« pas de service tiers »). Variante sans API : un lien qui ouvre une recherche YouTube dans le navigateur.
 - [ ] **tag dans le morceau** : possibilité de changer le tag dans la vue du morceau (pas que sur la vignette)
 - [ ] **Plan de travail** : Ajoute une section qui rappelle 3 morceaux a jouer parmis les terminés, que je coche.Le but etant de creer façons de forcer a rejouer les morceau terminés de manière recurrente pour ne pas les oublier dans le temps. On peut brainstormer sur la meilleure methode si besoin.
+- [x] **Synchronisation** : les réglages (états, repères, lecteurs, métronome, plan de travail, guitares) sont les mêmes sur le Mac et l'iPad, par un gist GitHub secret ; un jeton à coller une fois par appareil. Fiche : `docs/ux/synchro.md`.
 - [x] **Mes guitares** : enregistrer ses guitares et chaque changement de cordes (date, marque, référence, tirant, prix, note de 1 à 5) ; durée moyenne d'un jeu par guitare, par marque et par jeu, prochain changement estimé ; guitares dans la sauvegarde globale. Fiche : `docs/ux/mes-guitares.md`.
 
 ## Organisation des fichiers dans iCloud Drive

@@ -23,6 +23,7 @@ vi.mock('./storage.ts', () => ({
   writeGuitar: vi.fn(async () => {}),
   deleteGuitar: vi.fn(async () => {}),
   unsavedGuitarIds: () => JSON.parse(localStorage.getItem('unsavedGuitars') ?? '[]'),
+  watchLocalChanges: () => {},
 }))
 
 afterEach(() => {
