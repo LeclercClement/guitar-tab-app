@@ -40,7 +40,7 @@ Un morceau peut n'avoir qu'une tablature ou qu'une vidéo : l'écran s'adapte. C
 - Morceaux groupés par artiste, avec recherche (⌘F) et filtre par état dans la barre latérale.
 - **États** : À travailler, En cours, Terminé, Plus tard. On touche la pastille d'un morceau pour passer à l'état suivant.
 - **Aperçu** : sur Mac, laisser la souris environ 1 s sur un morceau qui a une vidéo la joue dans une bulle. Sur iPad, appui long.
-- **À rejouer (plan de travail)** : en haut de la liste, 3 morceaux terminés à reprendre, choisis parmi ceux joués il y a le plus longtemps. On coche ceux qu'on a joués (la date est retenue), « Autre morceau » en propose un autre, et une nouvelle liste est tirée quand les 3 sont cochés.
+- **À réviser** (dans le filtre) : tous les morceaux terminés à reprendre (jamais rejoués ou échéance passée), le plus urgent d'abord, selon la répétition espacée (`docs/ux/maitrise.md`). On coche « Joué » (et « À revoir » si ça n'a pas été) : la ligne passe aussitôt dans « Rejoués aujourd'hui », et la liste se recalcule.
 - **Mes guitares** (icône de guitare) : ses guitares et chaque changement de cordes (date, marque, référence, tirant, prix, note). L'appli calcule la durée moyenne d'un jeu et estime le prochain changement.
 
 ## L'écran du morceau
@@ -82,11 +82,11 @@ Rien de tout ça ne part sur un serveur, sauf les réglages si la synchronisatio
 
 ## Synchronisation entre le Mac et l'iPad
 
-Facultative, gratuite et automatique. Elle partage les états, repères, réglages des lecteurs, métronome, plan de travail et guitares. Les fichiers des morceaux ne sont pas synchronisés : on réimporte `Guitare/` sur chaque appareil.
+Facultative, gratuite et automatique. Elle partage les états, repères, réglages des lecteurs, métronome et guitares. Les fichiers des morceaux ne sont pas synchronisés : on réimporte `Guitare/` sur chaque appareil.
 
 **Comment ça marche** : les réglages sont écrits dans un fichier JSON rangé dans un *gist* GitHub secret (un petit fichier hébergé par GitHub). Chaque appareil le lit à l'ouverture de l'appli, à chaque retour au premier plan et au retour du réseau. Il le réécrit environ 5 secondes après chaque modification, et tout de suite quand l'appli passe en arrière-plan.
 
-**Les conflits** : chaque appareil retient ce qui a été modifié chez lui depuis la dernière synchro. Pour ces morceaux et ces guitares, sa version gagne ; pour tout le reste, celle du gist gagne. Si le même morceau a été modifié sur les deux appareils avant que l'un ait pu synchroniser, c'est le dernier à synchroniser qui gagne pour ce morceau. Les guitares supprimées d'un côté disparaissent de l'autre. Pour le plan de travail, c'est le tirage le plus récent qui gagne.
+**Les conflits** : chaque appareil retient ce qui a été modifié chez lui depuis la dernière synchro. Pour ces morceaux et ces guitares, sa version gagne ; pour tout le reste, celle du gist gagne. Si le même morceau a été modifié sur les deux appareils avant que l'un ait pu synchroniser, c'est le dernier à synchroniser qui gagne pour ce morceau. Les guitares supprimées d'un côté disparaissent de l'autre.
 
 **Hors ligne** : tout continue de marcher. Les modifications attendent et partent au retour du réseau.
 
@@ -127,14 +127,14 @@ Fichiers principaux de `src/` :
 
 | Fichier | Rôle |
 |---|---|
-| `App.tsx` | Bibliothèque, import, menu, plan de travail |
+| `App.tsx` | Bibliothèque, import, menu, vue À réviser |
 | `SongView.tsx` | Écran du morceau (disposition, sélecteur de tablature) |
 | `VideoPlayer.tsx`, `player.ts`, `youtube.ts` | Lecteur vidéo locale et YouTube |
 | `PdfViewer.tsx`, `pdf.ts` | Tablatures PDF |
 | `GpPlayer.tsx`, `gp.ts` | Tablatures Guitar Pro |
 | `Metronome.tsx`, `metronome.ts` | Métronome |
 | `Guitars.tsx`, `guitars.ts` | Mes guitares |
-| `library.ts` | Lecture du dossier importé, états, plan de travail |
+| `library.ts` | Lecture du dossier importé, états, ordre de révision |
 | `storage.ts`, `opfsWorker.ts` | IndexedDB, OPFS, localStorage |
 | `backup.ts` | Format du fichier de sauvegarde |
 | `sync.ts` | Synchronisation par gist GitHub |

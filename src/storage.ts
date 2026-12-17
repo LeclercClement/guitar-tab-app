@@ -1,5 +1,5 @@
 // Accès au stockage du navigateur : métadonnées des morceaux dans IndexedDB, fichiers dans l'OPFS.
-import { nextBox, readReplayPlan, type ReplayPlan, type Song } from './library.ts'
+import { nextBox, type Song } from './library.ts'
 import type { Guitar } from './guitars.ts'
 
 let database: Promise<IDBDatabase> | undefined
@@ -81,9 +81,8 @@ export const patchSong = (id: string, fields: Partial<Song>) =>
 export const unsavedKey = 'unsavedSongs'
 export const unsavedGuitarsKey = 'unsavedGuitars'
 export const unsavedPracticeKey = 'unsavedPractice' // morceaux dont seul le journal de jeu a changé
-export const unsavedPlanKey = 'unsyncedPlan' // « 1 » : plan de travail changé ici depuis la dernière synchro
 
-// Prévenu à chaque modification faite ici (morceau, guitare, plan) : la synchro s'en sert.
+// Prévenu à chaque modification faite ici (morceau, guitare) : la synchro s'en sert.
 let onLocalChange: ((key: string, id: string) => void) | undefined
 export const watchLocalChanges = (listener: typeof onLocalChange) => (onLocalChange = listener)
 export function unsavedIds(key = unsavedKey): string[] {
@@ -116,8 +115,7 @@ function markUnsaved(id: string, key = unsavedKey) {
   onLocalChange?.(key, id)
 }
 
-// Plan « À rejouer » (synchronisé, pas dans la sauvegarde manuelle) et dates remplacées (propres à cet appareil).
-const planKey = 'replayPlan'
+// Dates remplacées (propres à cet appareil).
 const previousKey = 'playedPrevious'
 const readJson = (key: string) => {
   try {
@@ -130,17 +128,8 @@ const writeJson = (key: string, value: unknown) => {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // stockage plein ou refusé : le plan sera retiré au prochain lancement
+    // stockage plein ou refusé : décocher ne retrouvera pas les valeurs d'avant
   }
-}
-
-export const loadReplayPlan = () => readReplayPlan(readJson(planKey))
-// `mark` à false : plan reçu par la synchro.
-export function saveReplayPlan(plan: ReplayPlan, mark = true) {
-  writeJson(planKey, plan)
-  if (!mark) return
-  writeJson(unsavedPlanKey, 1)
-  onLocalChange?.(unsavedPlanKey, '')
 }
 
 // Seules écritures de playedAt et box : une case cochée (maintenant, boîte suivante), décochée (valeurs d'avant

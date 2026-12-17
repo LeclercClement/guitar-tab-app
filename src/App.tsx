@@ -3,14 +3,10 @@ import './App.css'
 import {
   bySong,
   describeSong,
-  drawReplay,
   dueLabel,
-  isReplayed,
   nextBox,
   playedLabel,
-  replaceInPlan,
-  replayList,
-  replayOrder,
+  reviewList,
   filterSongs,
   formatBytes,
   groupFiles,
@@ -27,11 +23,10 @@ import {
   statusLabel,
   tintIndex,
   toStoredFile,
-  type ReplayPlan,
   type Song,
   type StatusFilter,
 } from './library.ts'
-import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setAgain, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
+import { clearAll, clearUnsaved, copyFile, loadGuitars, loadSongs, removeFiles, removeSong, saveGuitar, saveSong, setAgain, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
 import SongView, { AgainIcon, StatusIcon, StatusMenu } from './SongView.tsx'
 import GuitarsView, { GuitarIcon } from './Guitars.tsx'
@@ -84,6 +79,7 @@ interface Progress {
 
 const filters: [StatusFilter, string][] = [
   ['all', 'Tous'],
+  ['review', 'À réviser'],
   ['todo', 'À travailler'],
   ['learning', 'En cours'],
   ['done', 'Terminés'],
@@ -125,15 +121,6 @@ const WarningIcon = () => (
   </svg>
 )
 
-// Deux flèches opposées : « Autre morceau ».
-const SwapIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />
-  </svg>
-)
-
-const doneText = (n: number) => (n === 1 ? 'C’est joué.' : `Les ${n} sont joués.`)
-
 const sortSongs = (songs: Song[]) => songs.sort(bySong)
 
 const isStandalone = () =>
@@ -163,13 +150,7 @@ function App() {
   // Morceaux marqués depuis le dernier changement de recherche ou de filtre : ils restent à leur place.
   const [kept, setKept] = useState<Set<string>>(new Set())
   const [announce, setAnnounce] = useState('')
-  // Plan « À rejouer », retenu sur l'appareil.
-  const [plan, setPlanState] = useState(loadReplayPlan)
-  const [now] = useState(Date.now) // durées « Joué il y a… » : en jours, l'heure du lancement suffit
-  const setPlan = (next: ReplayPlan) => {
-    saveReplayPlan(next)
-    setPlanState(next)
-  }
+  const [now] = useState(Date.now) // durées « Joué il y a… » et échéances : en jours, l'heure du lancement suffit
   const searchRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -235,7 +216,6 @@ function App() {
       startSync(() => {
         reloadSongs().catch(() => {})
         reloadGuitars().catch(() => {})
-        setPlanState(loadReplayPlan())
       }),
     [],
   )
@@ -246,29 +226,8 @@ function App() {
     selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [loaded])
 
-  // Au lancement : nouvelle liste s'il n'y en a pas ou si la précédente était entièrement cochée.
-  useEffect(() => {
-    if (!songs || (plan && !replayList(songs, plan).every((s) => isReplayed(s, plan)))) return
-    // oxlint-disable-next-line react/set-state-in-effect -- tirage au lancement, une fois la bibliothèque chargée
-    setPlan(drawReplay(songs, Date.now()))
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, une fois la bibliothèque chargée
-  }, [loaded])
-
-  // Les lignes complétées (morceau sorti des Terminés ou retiré) sont retenues : elles ne bougent plus quand on coche.
-  const replay = songs && plan ? replayList(songs, plan) : []
-  const replayIds = replay.map((s) => s.id).join('\n')
   const importing = progress !== null || missing !== null
   useEffect(() => blockSync(importing), [importing])
-  useEffect(() => {
-    // Pas avant le chargement de la bibliothèque ni pendant un import : la liste serait vide et le plan effacé.
-    if (!songs || importing) return
-    if (!plan || replayIds === plan.ids.join('\n')) return
-    // Recalage fait pareil sur chaque appareil : pas une modification à synchroniser.
-    const next = { ...plan, ids: replayIds ? replayIds.split('\n') : [] }
-    saveReplayPlan(next, false)
-    // oxlint-disable-next-line react/set-state-in-effect -- retient les lignes complétées dans localStorage
-    setPlanState(next)
-  }, [replayIds, plan, songs, importing])
 
   useEffect(() => {
     const onNavigate = () => {
@@ -498,25 +457,18 @@ function App() {
     const previous = { playedAt: song.playedAt, box: song.box }
     const apply = (value: Pick<Song, 'playedAt' | 'box'>) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, ...value } : s)))
     apply(again === undefined ? { playedAt: played ? Date.now() : undefined, box: played ? nextBox(song.box, false) : undefined } : { box: again ? 0 : nextBox(undefined, false) }) // remplacé par les vraies valeurs dès l'enregistrement
-    const allDone = again === undefined && played && replay.every((s) => s.id === song.id || isReplayed(s, plan!))
     try {
       const saved = await (again === undefined ? setPlayed(song, played) : setAgain(song, again))
       apply(saved)
       setAnnounce(
         played
-          ? `${song.name} : ${again ? 'à revoir' : 'joué'}, ${dueLabel({ ...song, ...saved }).toLowerCase()}.${allDone ? ` ${doneText(replay.length)}` : ''}`
+          ? `${song.name} : ${again ? 'à revoir' : 'joué'}, ${dueLabel({ ...song, ...saved }).toLowerCase()}.`
           : `${song.name} : date précédente remise.`,
       )
     } catch {
       apply(previous)
       setNotice({ text: texts.playedError, alert: true })
     }
-  }
-
-  function replaceReplay(index: number) {
-    const next = replaceInPlan(songs!, plan!, index)
-    setAnnounce(`${songs!.find((s) => s.id === next.ids[index])!.name} remplace ${replay[index].name}.`)
-    setPlan(next)
   }
 
   function open(song: Song) {
@@ -674,15 +626,35 @@ function App() {
   // Les morceaux sont déjà triés par artiste : une section commence à chaque changement d'artiste.
   const sections: { artist: string; songs: Song[] }[] = []
   const shown = songs && filterSongs(songs, query, filter)
-  const visible = songs?.filter((s) => kept.has(s.id) || shown!.includes(s)) ?? []
+  const review = filter === 'review' && songs ? reviewList(shown!, now) : null
+  const visible = review ? [...review.due, ...review.done] : (songs?.filter((s) => kept.has(s.id) || shown!.includes(s)) ?? [])
   const filtering = !!query.trim() || filter !== 'all'
-  for (const song of visible) {
+  if (!review) for (const song of visible) {
     if (sections.at(-1)?.artist !== song.artist) sections.push({ artist: song.artist, songs: [] })
     sections.at(-1)!.songs.push(song)
   }
 
-  const replayDone = replay.length > 0 && replay.every((s) => isReplayed(s, plan!))
-  const canReplace = replayOrder(songs ?? []).length > replay.length
+  // Ligne de la vue À réviser : case « Joué », ouverture du morceau, « À revoir » une fois cochée.
+  const reviewRow = (song: Song, played: boolean) => (
+    <li key={song.id} className="replay-row">
+      <label className="replay-check">
+        <input type="checkbox" className="visually-hidden" checked={played} aria-label={`Joué : ${song.name}`} onChange={(e) => togglePlayed(song, e.target.checked)} />
+        <StatusIcon status={played ? 'done' : undefined} size={24} />
+      </label>
+      <button className="replay-open" onClick={() => open(song)}>
+        <span className="replay-name">{song.name}</span>
+        <span className="replay-detail">
+          {song.artist || 'Sans artiste'} · {played ? dueLabel(song) : playedLabel(song.playedAt, now)}
+        </span>
+      </button>
+      {played && (
+        <button className="text-button replay-other" aria-pressed={song.box === 0} aria-label={`À revoir : ${song.name}`} title="À revoir" onClick={() => togglePlayed(song, true, song.box !== 0)}>
+          <AgainIcon />
+          <span className="replay-other-label">À revoir</span>
+        </button>
+      )}
+    </li>
+  )
 
   // Retour de Ma pratique sur un artiste : sa section, une fois la liste affichée sans filtre.
   useEffect(() => {
@@ -852,10 +824,10 @@ function App() {
                 {filters.map(([value, label]) => (
                   <label key={value} title={label}>
                     <input type="radio" name="status-filter" checked={filter === value} onChange={() => search(query, value)} />
-                    {value === 'all' ? <ListIcon /> : <StatusIcon status={value === 'todo' ? undefined : value} size={16} />}
+                    {value === 'all' ? <ListIcon /> : value === 'review' ? <AgainIcon /> : <StatusIcon status={value === 'todo' ? undefined : value} size={16} />}
                     <span className="filter-label">{label}</span>
                     <span className="count" aria-hidden="true">
-                      {filterSongs(songs, query, value).length}
+                      {value === 'review' ? reviewList(filterSongs(songs, query, value), now).due.length : filterSongs(songs, query, value).length}
                     </span>
                   </label>
                 ))}
@@ -892,54 +864,32 @@ function App() {
             <p className="visually-hidden" aria-live="polite">
               {announce}
             </p>
-            {!filtering && !importing && replay.length > 0 && (
+            {review && !importing && (!!visible.length || !query.trim()) && (
               <section className="replay" aria-labelledby="replay-title">
                 <header className="replay-header">
                   <div>
-                    <h2 id="replay-title">À rejouer</h2>
-                    <p className="replay-caption">{replayDone ? doneText(replay.length) : 'Des morceaux terminés à reprendre.'}</p>
+                    <h2 id="replay-title">À réviser</h2>
+                    <p className="replay-caption">
+                      {review.due.length
+                        ? `${plural(review.due.length, 'morceau terminé', 'morceaux terminés')} à reprendre, le plus urgent d’abord.`
+                        : 'Rien à reprendre pour l’instant : les morceaux terminés reviennent ici à leur échéance.'}
+                    </p>
                   </div>
-                  {replayDone && (
-                    <button className="text-button" onClick={() => setPlan(drawReplay(songs, Date.now()))}>
-                      Nouvelle liste
-                    </button>
-                  )}
                 </header>
-                <ul role="list">
-                  {replay.map((song, index) => {
-                    const played = isReplayed(song, plan!)
-                    return (
-                      <li key={song.id} className="replay-row">
-                        <label className="replay-check">
-                          <input type="checkbox" className="visually-hidden" checked={played} aria-label={`Joué : ${song.name}`} onChange={(e) => togglePlayed(song, e.target.checked)} />
-                          <StatusIcon status={played ? 'done' : undefined} size={24} />
-                        </label>
-                        <button className="replay-open" onClick={() => open(song)}>
-                          <span className="replay-name">{song.name}</span>
-                          <span className="replay-detail">
-                            {song.artist || 'Sans artiste'} · {played ? dueLabel(song) : playedLabel(song.playedAt, now)}
-                          </span>
-                        </button>
-                        {played ? (
-                          <button className="text-button replay-other" aria-pressed={song.box === 0} aria-label={`À revoir : ${song.name}`} title="À revoir" onClick={() => togglePlayed(song, true, song.box !== 0)}>
-                            <AgainIcon />
-                            <span className="replay-other-label">À revoir</span>
-                          </button>
-                        ) : (
-                          canReplace && (
-                            <button className="text-button replay-other" aria-label={`Autre morceau à la place de ${song.name}`} title="Autre morceau" onClick={() => replaceReplay(index)}>
-                              <SwapIcon />
-                              <span className="replay-other-label">Autre morceau</span>
-                            </button>
-                          )
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
+                {!!review.due.length && <ul role="list">{review.due.map((song) => reviewRow(song, false))}</ul>}
+                {!!review.done.length && (
+                  <>
+                    <h3 className="replay-subtitle" id="replayed-title">
+                      Rejoués aujourd’hui
+                    </h3>
+                    <ul role="list" aria-labelledby="replayed-title">
+                      {review.done.map((song) => reviewRow(song, true))}
+                    </ul>
+                  </>
+                )}
               </section>
             )}
-            {!visible.length && (
+            {!visible.length && !(review && !query.trim()) && (
               <section className="empty empty-results">
                 <h2>Aucun morceau ne correspond</h2>
                 <p className="secondary">Essayez un autre nom ou un autre état.</p>

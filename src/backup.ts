@@ -1,5 +1,5 @@
 // Sauvegarde des réglages dans un fichier JSON (jamais les fichiers des morceaux), et sa lecture à l'import.
-import { readReplayPlan, type ReplayPlan, type Song } from './library.ts'
+import type { Song } from './library.ts'
 import { readGuitars, type Guitar } from './guitars.ts'
 
 export const backupFields = ['status', 'playedAt', 'box', 'markers', 'split', 'tab', 'settings', 'metronome', 'statusAt', 'practice'] as const
@@ -16,8 +16,7 @@ export function buildBackup(songs: Song[], guitars: Guitar[] = [], savedAt = new
 }
 
 // Lève une erreur si le fichier n'est pas une sauvegarde lisible de cette version.
-// `plan` (plan de travail) n'existe que dans le fichier de la synchro.
-export function parseBackup(text: string): { songs: Backup; guitars: Guitar[]; plan: ReplayPlan | null } {
+export function parseBackup(text: string): { songs: Backup; guitars: Guitar[] } {
   const data = JSON.parse(text)
   if (data?.app !== 'GuitarTabApp' || data.version !== 1 || typeof data.songs !== 'object' || !data.songs || Array.isArray(data.songs)) {
     throw new Error('sauvegarde inconnue')
@@ -28,7 +27,7 @@ export function parseBackup(text: string): { songs: Backup; guitars: Guitar[]; p
     const { markers, ...rest } = settings as SongSettings
     return [[id, Array.isArray(markers) ? { ...rest, markers } : rest]]
   })
-  return { songs: Object.fromEntries(entries), guitars: readGuitars(data.guitars), plan: readReplayPlan(data.plan) }
+  return { songs: Object.fromEntries(entries), guitars: readGuitars(data.guitars) }
 }
 
 // Le fichier GuitarTabApp*.json le plus récent posé à la racine du dossier choisi.

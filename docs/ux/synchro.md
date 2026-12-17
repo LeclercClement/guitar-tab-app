@@ -1,7 +1,7 @@
 # Fiche UX — Synchronisation entre appareils
 
 ## 1. Ce que fait l'utilisateur
-Clément colle une fois un jeton GitHub sur le Mac, puis sur l'iPad. Ensuite, il n'y pense plus : les états, repères, réglages des lecteurs, métronome, plan de travail et guitares sont les mêmes sur les deux appareils. Les fichiers des morceaux restent importés sur chaque appareil depuis `Guitare/`.
+Clément colle une fois un jeton GitHub sur le Mac, puis sur l'iPad. Ensuite, il n'y pense plus : les états, repères, réglages des lecteurs, métronome et guitares sont les mêmes sur les deux appareils. Les fichiers des morceaux restent importés sur chaque appareil depuis `Guitare/`.
 
 ## 2. Disposition
 Aucun nouvel écran. Le menu « ⋯ » de la bibliothèque a un nouvel élément en tête, **Synchronisation…**, présent même quand la bibliothèque est vide (on peut l'activer avant le premier import). Il ouvre une fenêtre (`.confirm.sheet`, comme les fiches de « Mes guitares ») :

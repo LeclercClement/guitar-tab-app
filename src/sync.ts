@@ -1,21 +1,18 @@
-// Synchro automatique des réglages entre appareils dans un gist GitHub secret : même contenu que la sauvegarde,
-// plus le plan de travail. Les fichiers des morceaux ne quittent jamais l'appareil.
+// Synchro automatique des réglages entre appareils dans un gist GitHub secret : même contenu que la sauvegarde.
+// Les fichiers des morceaux ne quittent jamais l'appareil.
 import { applyBackup, backupFields, buildBackup, mergePractice, parseBackup, type Backup } from './backup.ts'
 import { applyGuitarBackup, type Guitar } from './guitars.ts'
-import type { ReplayPlan, Song } from './library.ts'
+import type { Song } from './library.ts'
 import {
   deleteGuitar,
   forgetUnsaved,
   loadGuitars,
-  loadReplayPlan,
   loadSongs,
   patchSong,
   saveGuitar,
-  saveReplayPlan,
   unsavedGuitarsKey,
   unsavedIds,
   unsavedKey,
-  unsavedPlanKey,
   unsavedPracticeKey,
   watchLocalChanges,
 } from './storage.ts'
@@ -30,29 +27,22 @@ const delay = 5000 // après la dernière modification
 export interface Remote {
   songs: Backup
   guitars: Guitar[]
-  plan: ReplayPlan | null
 }
 export interface Local {
   localSongs: Song[]
   guitars: Guitar[]
-  plan: ReplayPlan | null
   dirtySongs: string[]
   dirtyGuitars: string[]
-  planDirty: boolean
   first: boolean
 }
 
 // Fusion. Ce qui a été modifié ici depuis la dernière synchro gagne ; pour le reste, le gist gagne.
 // Une guitare absente du gist et pas modifiée ici a été supprimée ailleurs (sauf à la première synchro : on additionne).
-// Plan de travail : celui d'ici s'il a changé et n'est pas plus ancien que celui du gist.
 export function mergeSync(local: Local, remote: Remote | null) {
   const songs = remote ? applyBackup(local.localSongs, remote.songs, local.dirtySongs) : []
   const guitars = remote ? applyGuitarBackup(local.guitars, remote.guitars, local.dirtyGuitars) : []
   const inRemote = new Set(remote?.guitars.map((g) => g.id))
   const deletedGuitars = remote && !local.first ? local.guitars.filter((g) => !inRemote.has(g.id) && !local.dirtyGuitars.includes(g.id)).map((g) => g.id) : []
-  const keepPlan = !remote?.plan || (local.planDirty && !!local.plan && local.plan.drawnAt >= remote.plan.drawnAt)
-  const plan = keepPlan ? local.plan : remote!.plan
-  const planChanged = !keepPlan && JSON.stringify(plan) !== JSON.stringify(local.plan)
 
   const changedSongs = new Map(songs.map((s) => [s.id, s]))
   const changedGuitars = new Map(guitars.map((g) => [g.id, g]))
@@ -63,10 +53,9 @@ export function mergeSync(local: Local, remote: Remote | null) {
   const data = JSON.parse(buildBackup(local.localSongs.map((s) => changedSongs.get(s.id) ?? s), allGuitars))
   for (const [id, entry] of Object.entries(data.songs as Backup)) entry.practice = mergePractice(remote?.songs[id]?.practice, entry.practice)
   data.songs = { ...remote?.songs, ...data.songs } // garde les morceaux que cet appareil n'a pas importés
-  if (plan) data.plan = plan
   const upload = JSON.stringify(data)
   const same = !!remote && JSON.stringify(remote) === JSON.stringify(parseBackup(upload))
-  return { songs, guitars, deletedGuitars, plan: planChanged ? plan : null, upload: same ? null : upload }
+  return { songs, guitars, deletedGuitars, upload: same ? null : upload }
 }
 
 export type SyncStatus = 'off' | 'syncing' | 'ok' | 'offline' | 'token' | 'error'
@@ -170,12 +159,8 @@ async function run() {
 
     const dirtySongs = [...new Set([...unsavedIds(unsavedKey), ...unsavedIds(unsavedPracticeKey)])]
     const dirtyGuitars = unsavedIds(unsavedGuitarsKey)
-    const planDirty = localStorage.getItem(unsavedPlanKey) !== null
     const [localSongs, guitars] = await Promise.all([loadSongs(), loadGuitars()])
-    const result = mergeSync(
-      { localSongs, guitars, plan: loadReplayPlan(), dirtySongs, dirtyGuitars, planDirty, first: !syncedAt() },
-      remote,
-    )
+    const result = mergeSync({ localSongs, guitars, dirtySongs, dirtyGuitars, first: !syncedAt() }, remote)
 
     // Un élément modifié ici pendant la synchro n'est pas écrasé (vérifié juste avant chaque écriture).
     const fresh = (key: string, id: string) => !seen.has(`${key}:${id}`)
@@ -189,8 +174,6 @@ async function run() {
     }
     for (const guitar of result.guitars) if (fresh(unsavedGuitarsKey, guitar.id)) await saveGuitar(guitar)
     for (const guitarId of result.deletedGuitars) if (fresh(unsavedGuitarsKey, guitarId)) await deleteGuitar(guitarId, false)
-    const plan = result.plan && fresh(unsavedPlanKey, '') ? result.plan : null
-    if (plan) saveReplayPlan(plan, false)
 
     if (result.upload && stillOn()) {
       const gist = { description: gistDescription, files: { [gistFileName]: { content: result.upload } } }
@@ -203,9 +186,8 @@ async function run() {
     forgetUnsaved(dirtySongs.filter(freshSong), unsavedKey)
     forgetUnsaved(dirtySongs.filter(freshSong), unsavedPracticeKey)
     forgetUnsaved(dirtyGuitars.filter((i) => fresh(unsavedGuitarsKey, i)), unsavedGuitarsKey)
-    if (planDirty && fresh(unsavedPlanKey, '')) localStorage.removeItem(unsavedPlanKey)
     setStatus('ok')
-    if (songs.length || result.guitars.length || result.deletedGuitars.length || plan) onApplied?.()
+    if (songs.length || result.guitars.length || result.deletedGuitars.length) onApplied?.()
   } catch (error) {
     if (!stillOn()) return
     const code = (error as HttpError).status

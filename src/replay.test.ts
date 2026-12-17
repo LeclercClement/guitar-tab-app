@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { drawReplay, dueLabel, importedSong, lateness, nextBox, isReplayed, playedLabel, replaceInPlan, replayList, replayOrder, type ReplayPlan, type Song } from './library.ts'
+import { dueLabel, importedSong, lateness, nextBox, playedLabel, replayOrder, reviewList, type Song } from './library.ts'
 import { applyBackup, buildBackup, parseBackup } from './backup.ts'
 
 const song = (name: string, status?: Song['status'], playedAt?: number): Song => ({ id: name, artist: 'A', name, files: [], importedAt: 0, status, playedAt })
@@ -10,35 +10,22 @@ test('replayOrder : jamais rejoués d’abord (ordre bySong), puis la date la pl
   expect(ids(replayOrder(songs))).toEqual(['A', 'C', 'B', 'D'])
 })
 
-test('replayList : ids gardés à leur place, morceau sorti remplacé, 0 à 2 Terminés', () => {
-  const songs = [song('A', 'done', 1), song('B', 'done', 2), song('C', 'done', 3), song('D', 'done', 4)]
-  const plan: ReplayPlan = { ids: ['C', 'A', 'B'], drawnAt: 10, skipped: [] }
-  expect(ids(replayList(songs, plan))).toEqual(['C', 'A', 'B'])
-  songs[1].status = 'learning'
-  expect(ids(replayList(songs, plan))).toEqual(['C', 'A', 'D'])
-  expect(ids(replayList(songs.slice(2), plan))).toEqual(['C', 'D'])
-  songs[1].status = 'done'
-  for (const n of [0, 1, 2]) expect(replayList(songs.slice(0, n), drawReplay(songs.slice(0, n), 0))).toHaveLength(n)
-})
-
-test('Autre morceau : suivant hors liste et hors écartés, écartés repris quand il ne reste rien', () => {
-  const songs = ['A', 'B', 'C', 'D', 'E'].map((n, i) => song(n, 'done', i + 1))
-  let plan = drawReplay(songs, 10)
-  expect(plan.skipped).toEqual([])
-  plan = replaceInPlan(songs, plan, 0)
-  expect(plan).toMatchObject({ ids: ['D', 'B', 'C'], skipped: ['A'] })
-  plan = replaceInPlan(songs, plan, 1)
-  expect(plan).toMatchObject({ ids: ['D', 'E', 'C'], skipped: ['A', 'B'] })
-  plan = replaceInPlan(songs, plan, 2)
-  expect(plan).toMatchObject({ ids: ['D', 'E', 'A'], skipped: ['B', 'C'] })
-  expect(drawReplay(songs, 20).skipped).toEqual([])
-})
-
-test('ligne cochée si playedAt >= drawnAt', () => {
-  const plan: ReplayPlan = { ids: [], drawnAt: 10, skipped: [] }
-  expect(isReplayed(song('A', 'done', 10), plan)).toBe(true)
-  expect(isReplayed(song('A', 'done', 9), plan)).toBe(false)
-  expect(isReplayed(song('A', 'done'), plan)).toBe(false)
+test('reviewList : à reprendre dans l’ordre de reprise, puis rejoués aujourd’hui, la reprise la plus proche d’abord', () => {
+  const day = 86_400_000
+  const now = new Date(2026, 5, 15, 18).getTime()
+  const songs = [
+    song('Never', 'done'),
+    { ...song('Late', 'done', now - 10 * day), box: 1 }, // 10/7 : en retard
+    { ...song('Soon', 'done', now - 5 * day), box: 1 }, // 5/7 : pas encore
+    { ...song('Mastered', 'done', new Date(2026, 5, 15, 9).getTime()), box: 3 }, // ce matin
+    { ...song('Again', 'done', new Date(2026, 5, 15, 10).getTime()), box: 0 }, // ce matin, à revoir
+    song('Learning', 'learning'),
+  ]
+  const { due, done } = reviewList(songs, now)
+  expect(ids(due)).toEqual(['Never', 'Late'])
+  expect(ids(done)).toEqual(['Again', 'Mastered'])
+  // Joué juste après le lancement (now est l'heure du lancement) : compté aujourd'hui.
+  expect(ids(reviewList([{ ...song('Late', 'done', now + 60_000), box: 2 }], now).done)).toEqual(['Late'])
 })
 
 test('playedLabel en jours calendaires locaux', () => {

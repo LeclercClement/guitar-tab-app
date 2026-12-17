@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { buildBackup, parseBackup } from './backup.ts'
 import type { Guitar } from './guitars.ts'
-import type { ReplayPlan, Song } from './library.ts'
+import type { Song } from './library.ts'
 import { enableSync, gistFileName, mergeSync, startSync, syncNow, syncStatus, type Local } from './sync.ts'
 import { loadSongs, patchSong } from './storage.ts'
 
@@ -33,17 +33,13 @@ afterEach(() => {
 
 const song = (id: string, fields: Partial<Song> = {}): Song => ({ id, artist: '', name: id, files: [], importedAt: 0, ...fields })
 const guitar = (id: string): Guitar => ({ id, name: id, kind: 'electric', changes: [] })
-const plan = (drawnAt: number, ids = ['a']): ReplayPlan => ({ ids, drawnAt, skipped: [] })
-const local = (fields: Partial<Local> = {}): Local => ({ localSongs: [], guitars: [], plan: null, dirtySongs: [], dirtyGuitars: [], planDirty: false, first: false, ...fields })
-const remoteOf = (songs: Song[], guitars: Guitar[] = [], replay?: ReplayPlan) => {
-  const data = JSON.parse(buildBackup(songs, guitars))
-  return parseBackup(JSON.stringify(replay ? { ...data, plan: replay } : data))
-}
+const local = (fields: Partial<Local> = {}): Local => ({ localSongs: [], guitars: [], dirtySongs: [], dirtyGuitars: [], first: false, ...fields })
+const remoteOf = (songs: Song[], guitars: Guitar[] = [], extra = {}) => parseBackup(JSON.stringify({ ...JSON.parse(buildBackup(songs, guitars)), ...extra }))
 
 test('sans gist : rien à appliquer, tout est envoyé', () => {
-  const result = mergeSync(local({ localSongs: [song('a', { status: 'done' })], guitars: [guitar('g')], plan: plan(1) }), null)
+  const result = mergeSync(local({ localSongs: [song('a', { status: 'done' })], guitars: [guitar('g')] }), null)
   expect(result.songs).toEqual([])
-  expect(parseBackup(result.upload!)).toEqual({ songs: { a: { status: 'done' } }, guitars: [guitar('g')], plan: plan(1) })
+  expect(parseBackup(result.upload!)).toEqual({ songs: { a: { status: 'done' } }, guitars: [guitar('g')] })
 })
 
 test('morceaux : modifié ici gagne, sinon le gist gagne ; les morceaux inconnus ici restent dans le gist', () => {
@@ -73,18 +69,11 @@ test('guitares : suppressions transmises dans les deux sens, additionnées à la
   expect(parseBackup(first.upload!).guitars.map((g) => g.id)).toEqual(['commune', 'supprimee-ailleurs'])
 })
 
-test('plan de travail : celui d’ici s’il a changé et n’est pas plus ancien, sinon celui du gist', () => {
-  const remote = remoteOf([], [], plan(10, ['b']))
-  expect(mergeSync(local({ plan: plan(10), planDirty: true }), remote).plan).toBeNull()
-  expect(mergeSync(local({ plan: plan(5), planDirty: true }), remote).plan).toEqual(plan(10, ['b']))
-  expect(mergeSync(local({ plan: plan(20) }), remote).plan).toEqual(plan(10, ['b']))
-})
-
-test('rien n’est envoyé ni appliqué quand le gist est déjà à jour', () => {
-  const remote = remoteOf([song('a', { status: 'done' })], [], plan(1))
-  const result = mergeSync(local({ localSongs: [song('a', { status: 'done' })], plan: plan(1) }), remote)
+test('rien n’est envoyé ni appliqué quand le gist est déjà à jour, même s’il garde un ancien plan de travail', () => {
+  const remote = remoteOf([song('a', { status: 'done' })], [], { plan: { ids: ['a'], drawnAt: 1, skipped: [] } })
+  const result = mergeSync(local({ localSongs: [song('a', { status: 'done' })] }), remote)
   expect(result.upload).toBeNull()
-  expect(result.plan).toBeNull()
+  expect(result.songs).toEqual([])
 })
 
 const reply = (status: number, body: unknown = {}) => Promise.resolve(new Response(JSON.stringify(body), { status }))

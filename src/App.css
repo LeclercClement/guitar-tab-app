@@ -890,7 +890,7 @@ p.banner {
     display: none;
   }
 
-  /* Filtre à cinq segments : icônes seules, le libellé reste lu (comme .visually-hidden) */
+  /* Filtre à six segments : icônes seules, le libellé reste lu (comme .visually-hidden) */
   .filter svg {
     display: inline;
   }
@@ -2207,7 +2207,7 @@ a.icon-button {
   }
 }
 
-/* Plan de travail « À rejouer » : liste groupée en carte, comme Rappels */
+/* Vue « À réviser » : liste groupée en carte, comme Rappels */
 .replay {
   margin-top: 24px;
   padding: 4px 16px;
@@ -2240,6 +2240,15 @@ a.icon-button {
   color: var(--secondary);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
+}
+
+.replay-subtitle {
+  margin: 0;
+  padding-block: 12px 4px;
+  border-top: 0.5px solid var(--separator);
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .replay ul {
@@ -2308,7 +2317,6 @@ a.icon-button {
   white-space: nowrap;
 }
 
-.replay-header .text-button,
 .replay-other {
   min-height: 44px;
   font-size: 0.9375rem;

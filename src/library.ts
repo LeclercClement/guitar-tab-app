@@ -138,7 +138,7 @@ export function importedSong(group: SongGroup, old: Partial<Song> | undefined, f
 
 // État de travail : le rond de la liste passe à l'état suivant à chaque toucher.
 export type Status = Song['status']
-export type StatusFilter = 'all' | 'todo' | 'learning' | 'done' | 'later'
+export type StatusFilter = 'all' | 'review' | 'todo' | 'learning' | 'done' | 'later' // review : vue « À réviser », parmi les Terminés
 export const statusLabel = (status: Status) => (status === 'done' ? 'Terminé' : status === 'later' ? 'Plus tard' : status === 'learning' ? 'En cours' : 'À travailler')
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('fr')
@@ -147,7 +147,7 @@ const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, 
 export function filterSongs(songs: Song[], query: string, filter: StatusFilter): Song[] {
   const q = fold(query.trim())
   return songs.filter(
-    (s) => (filter === 'all' || (s.status ?? 'todo') === filter) && (fold(s.artist).includes(q) || fold(s.name).includes(q)),
+    (s) => (filter === 'all' || (s.status ?? 'todo') === (filter === 'review' ? 'done' : filter)) && (fold(s.artist).includes(q) || fold(s.name).includes(q)),
   )
 }
 
@@ -297,55 +297,22 @@ export const lateness = (song: Song, now: number) =>
   song.playedAt === undefined ? Infinity : (now - song.playedAt) / (boxDays[boxOf(song)] * 86_400_000)
 export const dueLabel = (song: Song) => `Revient dans ${boxLabels[boxOf(song)]}`
 
-// Plan de travail « À rejouer » : trois morceaux terminés, les plus en retard sur leur échéance d'abord.
-export interface ReplayPlan {
-  ids: string[]
-  drawnAt: number // une ligne est cochée si playedAt >= drawnAt
-  skipped: string[] // écartés par « Autre morceau » depuis le tirage
-}
-
-export const replaySize = 3
-
 // Jamais rejoués d'abord (ordre de la bibliothèque), puis le retard relatif décroissant.
 export function replayOrder(songs: Song[], now = Date.now()) {
   const late = (s: Song) => lateness(s, now)
   return songs.filter((s) => s.status === 'done').sort((a, b) => (late(a) === late(b) ? 0 : late(b) - late(a)) || bySong(a, b))
 }
 
-// Plan lu depuis localStorage ou la synchro : null s'il n'a pas la bonne forme.
-export function readReplayPlan(value: unknown): ReplayPlan | null {
-  const plan = value as ReplayPlan | null
-  return Array.isArray(plan?.ids) && typeof plan.drawnAt === 'number' && Array.isArray(plan.skipped) ? plan : null
-}
+// Rejoué aujourd'hui (jour local) : la case « Joué » de la vue À réviser est cochée.
+const playedToday = (song: Song, now: number) => (song.playedAt ?? -Infinity) >= new Date(now).setHours(0, 0, 0, 0)
 
-export const drawReplay = (songs: Song[], now: number): ReplayPlan => ({
-  ids: replayOrder(songs, now).slice(0, replaySize).map((s) => s.id),
-  drawnAt: now,
-  skipped: [],
-})
-
-export const isReplayed = (song: Song, plan: ReplayPlan) => (song.playedAt ?? -Infinity) >= plan.drawnAt
-
-// Lignes affichées : les morceaux du plan encore terminés, à leur place ; les trous et la fin sont complétés
-// par la rotation, les morceaux écartés en dernier.
-export function replayList(songs: Song[], plan: ReplayPlan): Song[] {
-  const order = replayOrder(songs)
-  const kept = plan.ids.map((id) => order.find((s) => s.id === id))
-  const rest = order.filter((s) => !kept.includes(s))
-  const extra = [...rest.filter((s) => !plan.skipped.includes(s.id)), ...rest.filter((s) => plan.skipped.includes(s.id))]
-  const list = kept.flatMap((s) => s ?? extra.shift() ?? [])
-  while (list.length < replaySize && extra.length) list.push(extra.shift()!)
-  return list
-}
-
-// « Autre morceau » sur la ligne index : le premier de la rotation ni affiché ni écarté, sinon les écartés dans l'ordre.
-export function replaceInPlan(songs: Song[], plan: ReplayPlan, index: number): ReplayPlan {
-  const list = replayList(songs, plan)
-  const order = replayOrder(songs).filter((s) => !list.includes(s))
-  const next = order.find((s) => !plan.skipped.includes(s.id)) ?? plan.skipped.map((id) => order.find((s) => s.id === id)).find(Boolean)
-  if (!next) return plan
-  const ids = list.map((s, i) => (i === index ? next.id : s.id))
-  return { ...plan, ids, skipped: [...plan.skipped.filter((id) => id !== next.id), list[index].id] }
+// Vue « À réviser » : les Terminés à reprendre (jamais rejoués ou échéance passée) dans l'ordre de reprise, puis
+// ceux rejoués aujourd'hui, la reprise la plus proche d'abord. Cocher ou « À revoir » déplace donc la ligne aussitôt.
+export function reviewList(songs: Song[], now: number) {
+  const order = replayOrder(songs, now)
+  const due = order.filter((s) => !playedToday(s, now) && lateness(s, now) >= 1)
+  const done = order.filter((s) => playedToday(s, now)).sort((a, b) => boxOf(a) - boxOf(b) || bySong(a, b))
+  return { due, done }
 }
 
 // Durée depuis la dernière lecture, en jours calendaires locaux.

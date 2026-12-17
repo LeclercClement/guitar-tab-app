@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { loadReplayPlan, loadSongs, removeSong, saveSong, setAgain, setPlayed, updateSong } from './storage.ts'
+import { loadSongs, removeSong, saveSong, setAgain, setPlayed, updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 // jsdom n'a ni IndexedDB ni OPFS : la bibliothèque est simulée, les fichiers sont absents.
@@ -14,8 +14,6 @@ vi.mock('./storage.ts', () => ({
   updateSong: vi.fn(async () => {}),
   setPlayed: vi.fn(async () => ({ playedAt: Date.now(), box: 1 })),
   setAgain: vi.fn(async () => ({ playedAt: Date.now(), box: 0 })),
-  loadReplayPlan: vi.fn(() => null),
-  saveReplayPlan: () => {},
   unsavedIds: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]'),
   unsavedCount: () => JSON.parse(localStorage.getItem('unsavedSongs') ?? '[]').length,
   clearUnsaved: () => localStorage.removeItem('unsavedSongs'),
@@ -277,47 +275,52 @@ test('aperçu : il se ferme quand on ouvre le morceau, et le clic d’un appui l
   vi.useRealTimers()
 })
 
-test('À rejouer : ouvrir un morceau ne change pas playedAt, la case le coche, Autre morceau le remplace', async () => {
+test('À réviser : ordre de reprise, la case et À revoir déplacent la ligne aussitôt, ouvrir ne change pas playedAt', async () => {
   vi.mocked(updateSong).mockClear()
+  vi.mocked(setPlayed).mockClear()
   const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
-  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 1), done('Deux'), done('Trois', 2), done('Quatre', 3)])
+  const recent = Date.now() - 86_400_000 // hier, boîte 1 : pas encore à reprendre
+  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 1), done('Deux'), done('Trois', 2), done('Récent', recent), { ...song, id: 'A/Cinq', artist: 'A', name: 'Cinq', status: 'learning' }])
   render(<App />)
-  const card = await screen.findByRole('region', { name: 'À rejouer' })
-  expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Deux', 'Un', 'Trois'])
-  fireEvent.click(screen.getAllByRole('button', { name: /^Un/ })[0])
+  expect(await screen.findByRole('heading', { name: 'Morceaux' })).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'À réviser' })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: /À réviser/ }))
+  const view = screen.getByRole('region', { name: 'À réviser' })
+  const names = () => [...view.querySelectorAll('.replay-name')].map((e) => e.textContent)
+  expect(names()).toEqual(['Deux', 'Un', 'Trois'])
+  expect(screen.getByText('3 morceaux terminés à reprendre, le plus urgent d’abord.')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: /^Un/ }))
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Un · A')
   fireEvent.click(screen.getByRole('button', { name: 'Morceaux' }))
-  await screen.findByRole('region', { name: 'À rejouer' })
+  await screen.findByRole('region', { name: 'À réviser' })
   for (const [, patch] of vi.mocked(updateSong).mock.calls) expect(patch(song)).not.toHaveProperty('playedAt')
   expect(setPlayed).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Autre morceau à la place de Deux' }))
-  expect(screen.getByText('Quatre remplace Deux.')).toBeTruthy()
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Joué : Quatre' }))
-  expect(setPlayed).toHaveBeenCalledWith(expect.objectContaining({ name: 'Quatre' }), true)
-  expect(screen.queryByRole('button', { name: 'Autre morceau à la place de Quatre' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'À revoir : Quatre' }))
-  expect(setAgain).toHaveBeenCalledWith(expect.objectContaining({ name: 'Quatre' }), true)
-  expect(screen.getByRole('button', { name: 'À revoir : Quatre' }).getAttribute('aria-pressed')).toBe('true')
-  expect(await screen.findByText('Quatre : à revoir, revient dans 3 jours.')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Joué : Deux' }))
+  expect(setPlayed).toHaveBeenCalledWith(expect.objectContaining({ name: 'Deux' }), true)
+  const view2 = screen.getByRole('region', { name: 'À réviser' })
+  expect([...view2.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Un', 'Trois', 'Deux'])
+  expect(within(screen.getByRole('list', { name: 'Rejoués aujourd’hui' })).getByText('Deux')).toBeTruthy()
+  expect(await screen.findByText('Deux : joué, revient dans 1 semaine.')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Joué : Un' }))
+  await screen.findByText('Un : joué, revient dans 1 semaine.')
+  fireEvent.click(screen.getByRole('button', { name: 'À revoir : Deux' }))
+  expect(setAgain).toHaveBeenCalledWith(expect.objectContaining({ name: 'Deux' }), true)
+  expect(screen.getByRole('button', { name: 'À revoir : Deux' }).getAttribute('aria-pressed')).toBe('true')
+  expect(await screen.findByText('Deux : à revoir, revient dans 3 jours.')).toBeTruthy()
+  // À revoir revient plus tôt : passe avant Un parmi les rejoués.
+  expect([...within(screen.getByRole('list', { name: 'Rejoués aujourd’hui' })).getAllByRole('listitem')].map((li) => li.querySelector('.replay-name')!.textContent)).toEqual(['Deux', 'Un'])
 })
 
-test('À rejouer : au lancement, une ligne cochée du plan enregistré reste affichée', async () => {
-  const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
-  vi.mocked(loadReplayPlan).mockReturnValueOnce({ ids: ['A/Un', 'A/Deux', 'A/Trois'], drawnAt: 100, skipped: [] })
-  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 200), done('Deux'), done('Trois', 1), done('Quatre', 2)])
+test('À réviser : rien à reprendre', async () => {
+  vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song, status: 'done', playedAt: Date.now() - 86_400_000 }])
   render(<App />)
-  const card = await screen.findByRole('region', { name: 'À rejouer' })
-  expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Un', 'Deux', 'Trois'])
-  expect(screen.getByRole('checkbox', { name: 'Joué : Un' })).toHaveProperty('checked', true)
-})
-
-test('À rejouer : au lancement, une liste entièrement cochée est retirée', async () => {
-  const done = (name: string, playedAt?: number): Song => ({ ...song, id: `A/${name}`, artist: 'A', name, status: 'done', playedAt })
-  vi.mocked(loadReplayPlan).mockReturnValueOnce({ ids: ['A/Un', 'A/Deux', 'A/Trois'], drawnAt: 100, skipped: [] })
-  vi.mocked(loadSongs).mockResolvedValueOnce([done('Un', 200), done('Deux', 300), done('Trois', 400), done('Quatre', 2)])
-  render(<App />)
-  const card = await screen.findByRole('region', { name: 'À rejouer' })
-  await waitFor(() => expect([...card.querySelectorAll('.replay-name')].map((e) => e.textContent)).toEqual(['Quatre', 'Un', 'Deux']))
+  await screen.findByText('Hotel California')
+  fireEvent.click(screen.getByRole('radio', { name: /À réviser/ }))
+  expect(screen.getByText('Rien à reprendre pour l’instant : les morceaux terminés reviennent ici à leur échéance.')).toBeTruthy()
+  expect(screen.queryByText('Aucun morceau ne correspond')).toBeNull()
 })
 
 test('« Mes guitares » ouvre la page, « Morceaux » revient à la bibliothèque', async () => {
