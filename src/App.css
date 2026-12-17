@@ -2361,7 +2361,8 @@ a.icon-button {
 }
 
 @media (max-width: 479px) {
-  .played-label {
+  .played-label,
+  .song-status .status-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -3033,4 +3034,52 @@ a.icon-button {
 
 .guitar-panel .dash-list {
   padding: 0;
+}
+
+/* État du morceau dans la barre du morceau (fiche etat-morceau) */
+.song-status {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 4px;
+  anchor-name: --status;
+}
+
+.status-popover {
+  top: calc(env(safe-area-inset-top) + 60px);
+  left: calc(8px + env(safe-area-inset-left));
+  width: 240px;
+}
+
+@supports (position-area: bottom) {
+  .status-popover {
+    position-anchor: --status;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline;
+    inset: auto;
+    margin: 8px 0 0;
+  }
+}
+
+.status-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.status-option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.status-check {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.status-error {
+  margin: 8px 12px 4px;
+  color: var(--destructive);
+  font-size: 0.8125rem;
 }

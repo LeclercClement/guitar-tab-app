@@ -1,6 +1,6 @@
 // Écran d'un morceau : vidéo et tablature côte à côte (ou l'une sous l'autre), séparation réglable.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
-import { clampSplit, dueLabel, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { clampSplit, dueLabel, statusLabel, type Status, playedLabel, fileKind, keySplit, maxSplit, minSplit, tabLabels, youtubeSettingsKey, type Song, type StoredFile } from './library.ts'
 import { placeOnTab, type Marker } from './player.ts'
 import type { PdfControl, PdfLink, PdfSettings } from './PdfViewer.tsx'
 import { readSongFile, setAgain, setPlayed, updateSong } from './storage.ts'
@@ -10,6 +10,7 @@ import { storedMetronome, type MetronomeSettings } from './metronome.ts'
 import VideoPlayer, { type PlayerControl } from './VideoPlayer.tsx'
 import { parseYouTube, youtubeError } from './youtube.ts'
 
+const statuses: Status[] = [undefined, 'learning', 'done', 'later']
 const defaultSplit = { side: 50, stacked: 40 }
 type Layout = keyof typeof defaultSplit
 
@@ -199,6 +200,25 @@ function TabPane({ song, file, hasVideo, link, pdfControl }: { song: Song; file:
   )
 }
 
+// Rond d'état au trait : vide, à moitié plein, plein avec une coche, horloge (plus tard). La forme change, pas seulement la couleur.
+export function StatusIcon({ status, size }: { status: Song['status']; size: number }) {
+  const maskId = useId()
+  return (
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
+      {status === 'done' && (
+        // La coche est découpée dans le rond : elle prend la couleur du fond, en clair comme en sombre.
+        <mask id={maskId}>
+          <rect width="22" height="22" fill="#fff" />
+          <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="#000" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </mask>
+      )}
+      <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" mask={status === 'done' ? `url(#${maskId})` : undefined} />
+      {status === 'learning' && <path d="M11 1a10 10 0 0 1 0 20z" fill="currentColor" />}
+      {status === 'later' && <path d="M11 6v5l3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
+  )
+}
+
 // Flèche qui revient sur elle-même : « À revoir ».
 export const AgainIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -230,6 +250,32 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
   const playedToday = played.playedAt !== undefined && playedLabel(played.playedAt, now) === 'Joué aujourd’hui'
   const again = playedToday && played.box === 0
   const [announce, setAnnounce] = useState('')
+  // État du morceau (fiche etat-morceau) : gardé ici pour redessiner tout de suite, et recalé quand la liste
+  // relit les morceaux (synchro reçue pendant que l'écran est ouvert).
+  const [status, setStatusState] = useState(song.status)
+  const [shownSong, setShownSong] = useState(song)
+  if (shownSong !== song) {
+    setShownSong(song)
+    setStatusState(song.status)
+  }
+  const [statusError, setStatusError] = useState(false)
+  const statusMenu = useId()
+  const statusButton = useRef<HTMLButtonElement>(null)
+  async function chooseStatus(next: Status) {
+    setStatusError(false)
+    if (next === status) return document.getElementById(statusMenu)?.hidePopover?.()
+    const previous = status
+    setStatusState(next)
+    try {
+      await updateSong(song, () => ({ status: next, statusAt: Date.now() }))
+      setAnnounce(`${song.name} : ${statusLabel(next)}.`)
+      document.getElementById(statusMenu)?.hidePopover?.()
+      statusButton.current?.focus()
+    } catch {
+      setStatusState(previous)
+      setStatusError(true)
+    }
+  }
   const togglePlayed = useCallback(
     async (check: boolean, revise?: boolean) => {
       const previous = played // setPlayed et setAgain mettent aussi à jour `song`, le morceau de la liste
@@ -321,12 +367,19 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
       const fullscreen = document.fullscreenElement
       const target = event.target as HTMLElement
       const typing = target.matches?.('input:not([type=checkbox], [type=radio], [type=range]), textarea, select, [contenteditable]')
-      if (song.status === 'done' && event.key.toLowerCase() === 'j' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
+      if (event.key.toLowerCase() === 'e' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
+        event.preventDefault()
+        const menu = document.getElementById(statusMenu)
+        menu?.showPopover?.()
+        menu?.querySelector<HTMLInputElement>('input:checked')?.focus()
+        return
+      }
+      if (status === 'done' && event.key.toLowerCase() === 'j' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
         event.preventDefault()
         togglePlayed(!playedToday)
         return
       }
-      if (playedToday && event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
+      if (status === 'done' && playedToday && event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !typing) {
         event.preventDefault()
         togglePlayed(true, !again)
         return
@@ -338,7 +391,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onBack, song, togglePlayed, playedToday, again])
+  }, [onBack, status, statusMenu, togglePlayed, playedToday, again])
 
   // Côte à côte ou l'une sous l'autre selon les proportions de la zone (Split View, fenêtre étroite).
   useEffect(() => {
@@ -406,7 +459,57 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
               {song.artist}
             </span>}
         </h1>
-        {song.status === 'done' && (
+        <button
+          ref={statusButton}
+          className="status song-status"
+          data-status={status ?? 'todo'}
+          popoverTarget={statusMenu}
+          aria-label={`État : ${statusLabel(status)}`}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="E"
+          title={`État : ${statusLabel(status)} (E)`}
+        >
+          <span className="status-pill">
+            <StatusIcon status={status} size={14} />
+            <span className="status-label">{statusLabel(status)}</span>
+          </span>
+        </button>
+        <div id={statusMenu} popover="auto" className="menu status-popover" role="dialog" aria-label="État du morceau">
+          <div
+            role="radiogroup"
+            aria-label="État"
+            onKeyDown={(e) => {
+              // ↑ / ↓ déplacent le focus sans choisir ; Entrée valide l'état visé (Espace passe par le clic natif).
+              const radios = [...e.currentTarget.querySelectorAll('input')]
+              const i = radios.indexOf(e.target as HTMLInputElement)
+              if (i < 0) return
+              const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+              if (step) radios[(i + step + radios.length) % radios.length].focus()
+              else if (e.key === 'Enter') chooseStatus(statuses[i])
+              else return
+              e.preventDefault()
+            }}
+          >
+            {statuses.map((value) => (
+              <label key={value ?? 'todo'} className="menu-item status-option">
+                <input type="radio" className="visually-hidden" name={statusMenu} checked={status === value} readOnly onClick={() => chooseStatus(value)} />
+                <StatusIcon status={value} size={16} />
+                <span>{statusLabel(value)}</span>
+                {status === value && (
+                  <svg className="status-check" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path d="M2 7.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </label>
+            ))}
+          </div>
+          {statusError && (
+            <p role="alert" className="status-error">
+              L’état du morceau n’a pas pu être enregistré.
+            </p>
+          )}
+        </div>
+        {status === 'done' && (
           <label className="played-toggle" title="Joué aujourd’hui (J)">
             <input type="checkbox" className="visually-hidden" checked={playedToday} aria-label="Joué aujourd’hui" aria-keyshortcuts="J" onChange={(e) => togglePlayed(e.target.checked)} />
             <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">
@@ -416,7 +519,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
             <span className="played-label">Joué</span>
           </label>
         )}
-        {song.status === 'done' && playedToday && (
+        {status === 'done' && playedToday && (
           <button className="played-toggle" aria-pressed={again} title="À revoir (R)" aria-keyshortcuts="R" onClick={() => togglePlayed(true, !again)}>
             <AgainIcon />
             <span className="played-label">À revoir</span>

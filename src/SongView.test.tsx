@@ -1,9 +1,16 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import SongView from './SongView.tsx'
+import { updateSong } from './storage.ts'
 import type { Song } from './library.ts'
 
 afterEach(cleanup)
+
+// jsdom n'a pas d'IndexedDB : updateSong n'applique le changement qu'en mémoire.
+vi.mock('./storage.ts', async (original) => ({
+  ...(await original<typeof import('./storage.ts')>()),
+  updateSong: vi.fn(async (song: Song, patch: (s: Song) => Partial<Song>) => void Object.assign(song, patch(song))),
+}))
 
 const file = (name: string) => ({ name, size: 1, lastModified: 1, type: '' })
 
@@ -63,4 +70,26 @@ test('case « Joué » : seulement pour un morceau Terminé, cochée si la lectu
   expect(screen.getByRole('checkbox', { name: 'Joué aujourd’hui' })).toHaveProperty('checked', true)
   fireEvent.keyDown(window, { key: 'j' })
   expect(screen.getByRole('checkbox', { name: 'Joué aujourd’hui' })).toHaveProperty('checked', false)
+})
+
+test('état du morceau : choisir Terminé met à jour la pastille, enregistre et affiche « Joué »', async () => {
+  const song: Song = { id: 'A', artist: '', name: 'A', files: [], importedAt: 0 }
+  render(<SongView song={song} onBack={() => {}} />)
+  expect(screen.getByRole('button', { name: 'État : À travailler' })).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: 'Joué aujourd’hui' })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: 'Terminé', hidden: true }))
+  expect(await screen.findByRole('button', { name: 'État : Terminé' })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'Joué aujourd’hui' })).toHaveProperty('checked', false)
+  await waitFor(() => expect(song.status).toBe('done'))
+  expect(song.statusAt).toBeTypeOf('number')
+})
+
+test('état du morceau : en cas d’échec, l’état d’avant revient et l’erreur s’affiche', async () => {
+  const song: Song = { id: 'B', artist: '', name: 'B', files: [], importedAt: 0, status: 'learning' }
+  vi.mocked(updateSong).mockRejectedValueOnce(new Error())
+  render(<SongView song={song} onBack={() => {}} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Terminé', hidden: true }))
+  expect(await screen.findByText('L’état du morceau n’a pas pu être enregistré.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'État : En cours' })).toBeTruthy()
+  expect(song.status).toBe('learning')
 })

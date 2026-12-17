@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
 import './App.css'
 import {
   bySong,
@@ -34,7 +34,7 @@ import {
 } from './library.ts'
 import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setAgain, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
-import SongView, { AgainIcon } from './SongView.tsx'
+import SongView, { AgainIcon, StatusIcon } from './SongView.tsx'
 import GuitarsView, { GuitarIcon } from './Guitars.tsx'
 import Dashboard, { ChartIcon } from './Dashboard.tsx'
 import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
@@ -91,25 +91,6 @@ const filters: [StatusFilter, string][] = [
   ['done', 'Terminés'],
   ['later', 'Plus tard'],
 ]
-
-// Rond d'état au trait : vide, à moitié plein, plein avec une coche, horloge (plus tard). La forme change, pas seulement la couleur.
-function StatusIcon({ status, size }: { status: Song['status']; size: number }) {
-  const maskId = useId()
-  return (
-    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
-      {status === 'done' && (
-        // La coche est découpée dans le rond : elle prend la couleur du fond, en clair comme en sombre.
-        <mask id={maskId}>
-          <rect width="22" height="22" fill="#fff" />
-          <path d="M6.5 11.5l3 3 6-6.5" fill="none" stroke="#000" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        </mask>
-      )}
-      <circle cx="11" cy="11" r="10" fill={status === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" mask={status === 'done' ? `url(#${maskId})` : undefined} />
-      {status === 'learning' && <path d="M11 1a10 10 0 0 1 0 20z" fill="currentColor" />}
-      {status === 'later' && <path d="M11 6v5l3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
-    </svg>
-  )
-}
 
 // Icône « Tous » : trois traits de liste, au trait comme StatusIcon.
 const ListIcon = () => (
