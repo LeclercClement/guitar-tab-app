@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { loadReplayPlan, loadSongs, removeSong, saveSong, setAgain, setPlayed, updateSong } from './storage.ts'
@@ -149,14 +149,17 @@ test('réimport : un morceau disparu est proposé au retrait, puis retiré', asy
   expect(await screen.findByText(/1 morceau mis à jour, 1 retiré\./)).toBeTruthy()
 })
 
-test('le rond fait passer le morceau à l’état suivant et l’enregistre', async () => {
+test('la pastille ouvre le choix d’état : rien ne change avant le choix, puis l’état choisi est enregistré', async () => {
   vi.mocked(loadSongs).mockResolvedValueOnce([{ ...song }])
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: 'État : À travailler' }))
-  expect(screen.getByRole('button', { name: 'État : En cours' })).toBeTruthy()
+  const pill = await screen.findByRole('button', { name: 'État : À travailler' })
+  fireEvent.click(pill)
+  expect(updateSong).not.toHaveBeenCalled()
+  fireEvent.click(within(document.getElementById(pill.getAttribute('popovertarget')!)!).getByRole('radio', { name: 'Plus tard', hidden: true }))
+  expect(screen.getByRole('button', { name: 'État : Plus tard' })).toBeTruthy()
   expect(updateSong).toHaveBeenCalledOnce()
-  expect(vi.mocked(updateSong).mock.calls[0][1](song)).toMatchObject({ status: 'learning', statusAt: expect.any(Number) })
-  expect(screen.getByText('Hotel California : En cours.')).toBeTruthy()
+  expect(vi.mocked(updateSong).mock.calls[0][1](song)).toMatchObject({ status: 'later', statusAt: expect.any(Number) })
+  expect(await screen.findByText('Hotel California : Plus tard.')).toBeTruthy()
 })
 
 test('recherche et filtre d’état, puis « Tout afficher »', async () => {

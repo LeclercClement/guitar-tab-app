@@ -607,6 +607,7 @@ p.banner {
   display: flex;
   align-items: center;
   padding-inline: 4px 12px;
+  anchor-name: var(--anchor);
 }
 
 .status-pill {
@@ -3036,12 +3037,11 @@ a.icon-button {
   padding: 0;
 }
 
-/* État du morceau dans la barre du morceau (fiche etat-morceau) */
+/* Pastille d'état et sa bulle de choix : cartes et barre du morceau (fiche etat-morceau) */
 .song-status {
   min-width: 44px;
   min-height: 44px;
   padding-inline: 4px;
-  anchor-name: --status;
 }
 
 .status-popover {
@@ -3052,9 +3052,9 @@ a.icon-button {
 
 @supports (position-area: bottom) {
   .status-popover {
-    position-anchor: --status;
+    position-anchor: var(--anchor);
     position-area: bottom span-right;
-    position-try-fallbacks: flip-inline;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     inset: auto;
     margin: 8px 0 0;
   }

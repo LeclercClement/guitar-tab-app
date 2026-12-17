@@ -219,6 +219,100 @@ export function StatusIcon({ status, size }: { status: Song['status']; size: num
   )
 }
 
+// Pastille d'état qui ouvre une bulle de 4 choix, sur la carte de la bibliothèque et dans la barre du morceau
+// (fiche etat-morceau). onChoose enregistre et rejette en cas d'échec : la bulle reste ouverte avec l'erreur.
+export function StatusMenu({ status, onChoose, id, shortcut, className = '' }: { status: Status; onChoose: (next: Status) => Promise<void>; id?: string; shortcut?: string; className?: string }) {
+  const ownId = useId()
+  const menuId = id ?? ownId
+  const anchor = { '--anchor': `--status-${menuId.replace(/[^\w-]/g, '')}` } as CSSProperties // une ancre par pastille
+  const button = useRef<HTMLButtonElement>(null)
+  const [error, setError] = useState(false)
+  const close = () => document.getElementById(menuId)?.hidePopover?.()
+  async function choose(next: Status) {
+    setError(false)
+    if (next === status) return close()
+    try {
+      await onChoose(next)
+      close()
+      button.current?.focus() // ouverte par la touche E, la bulle ne rend pas le focus d'elle-même
+    } catch {
+      setError(true)
+    }
+  }
+  return (
+    <>
+      <button
+        ref={button}
+        className={`status ${className}`}
+        style={anchor}
+        data-status={status ?? 'todo'}
+        popoverTarget={menuId}
+        aria-label={`État : ${statusLabel(status)}`}
+        aria-haspopup="dialog"
+        aria-keyshortcuts={shortcut}
+        title={`État : ${statusLabel(status)}${shortcut ? ` (${shortcut})` : ''}`}
+      >
+        <span className="status-pill">
+          <StatusIcon status={status} size={14} />
+          <span className="status-label">{statusLabel(status)}</span>
+        </span>
+      </button>
+      <div
+        id={menuId}
+        popover="auto"
+        className="menu status-popover"
+        style={anchor}
+        role="dialog"
+        aria-label="État du morceau"
+        onBeforeToggle={(e) => {
+          if ((e.nativeEvent as ToggleEvent).newState !== 'open') return setError(false)
+          // Safari sans ancrage CSS (iPadOS 18) : placée avant l'affichage, sous la pastille ou au-dessus en bas d'écran
+          // (bulle de 240 × 200 pt environ), et fermée au premier défilement puisqu'elle ne suit pas sa carte.
+          if (typeof CSS === 'undefined' || CSS.supports?.('position-area: bottom') || !button.current) return
+          const r = button.current.getBoundingClientRect()
+          e.currentTarget.style.top = `${r.bottom + 208 > innerHeight ? r.top - 208 : r.bottom + 8}px`
+          e.currentTarget.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 248))}px`
+          addEventListener('scroll', close, { once: true, capture: true })
+        }}
+      >
+        <div
+          role="radiogroup"
+          aria-label="État"
+          onKeyDown={(e) => {
+            // ↑ / ↓ déplacent le focus sans choisir ; Entrée valide l'état visé (Espace passe par le clic natif).
+            const radios = [...e.currentTarget.querySelectorAll('input')]
+            const i = radios.indexOf(e.target as HTMLInputElement)
+            if (i < 0) return
+            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+            if (step) radios[(i + step + radios.length) % radios.length].focus()
+            else if (e.key === 'Enter') choose(statuses[i])
+            else return
+            e.preventDefault()
+          }}
+        >
+          {statuses.map((value) => (
+            <label key={value ?? 'todo'} className="menu-item status-option">
+              <input type="radio" className="visually-hidden" name={menuId} checked={status === value} readOnly onClick={() => choose(value)} />
+              <StatusIcon status={value} size={16} />
+              <span>{statusLabel(value)}</span>
+              {status === value && (
+                <svg className="status-check" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M2 7.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+            </label>
+          ))}
+        </div>
+        {error && (
+          <p role="alert" className="status-error">
+            L’état du morceau n’a pas pu être enregistré.
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
 // Flèche qui revient sur elle-même : « À revoir ».
 export const AgainIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -258,24 +352,7 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
     setShownSong(song)
     setStatusState(song.status)
   }
-  const [statusError, setStatusError] = useState(false)
   const statusMenu = useId()
-  const statusButton = useRef<HTMLButtonElement>(null)
-  async function chooseStatus(next: Status) {
-    setStatusError(false)
-    if (next === status) return document.getElementById(statusMenu)?.hidePopover?.()
-    const previous = status
-    setStatusState(next)
-    try {
-      await updateSong(song, () => ({ status: next, statusAt: Date.now() }))
-      setAnnounce(`${song.name} : ${statusLabel(next)}.`)
-      document.getElementById(statusMenu)?.hidePopover?.()
-      statusButton.current?.focus()
-    } catch {
-      setStatusState(previous)
-      setStatusError(true)
-    }
-  }
   const togglePlayed = useCallback(
     async (check: boolean, revise?: boolean) => {
       const previous = played // setPlayed et setAgain mettent aussi à jour `song`, le morceau de la liste
@@ -459,56 +536,23 @@ export default function SongView({ song, onBack }: { song: Song; onBack: () => v
               {song.artist}
             </span>}
         </h1>
-        <button
-          ref={statusButton}
-          className="status song-status"
-          data-status={status ?? 'todo'}
-          popoverTarget={statusMenu}
-          aria-label={`État : ${statusLabel(status)}`}
-          aria-haspopup="dialog"
-          aria-keyshortcuts="E"
-          title={`État : ${statusLabel(status)} (E)`}
-        >
-          <span className="status-pill">
-            <StatusIcon status={status} size={14} />
-            <span className="status-label">{statusLabel(status)}</span>
-          </span>
-        </button>
-        <div id={statusMenu} popover="auto" className="menu status-popover" role="dialog" aria-label="État du morceau">
-          <div
-            role="radiogroup"
-            aria-label="État"
-            onKeyDown={(e) => {
-              // ↑ / ↓ déplacent le focus sans choisir ; Entrée valide l'état visé (Espace passe par le clic natif).
-              const radios = [...e.currentTarget.querySelectorAll('input')]
-              const i = radios.indexOf(e.target as HTMLInputElement)
-              if (i < 0) return
-              const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
-              if (step) radios[(i + step + radios.length) % radios.length].focus()
-              else if (e.key === 'Enter') chooseStatus(statuses[i])
-              else return
-              e.preventDefault()
-            }}
-          >
-            {statuses.map((value) => (
-              <label key={value ?? 'todo'} className="menu-item status-option">
-                <input type="radio" className="visually-hidden" name={statusMenu} checked={status === value} readOnly onClick={() => chooseStatus(value)} />
-                <StatusIcon status={value} size={16} />
-                <span>{statusLabel(value)}</span>
-                {status === value && (
-                  <svg className="status-check" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                    <path d="M2 7.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </label>
-            ))}
-          </div>
-          {statusError && (
-            <p role="alert" className="status-error">
-              L’état du morceau n’a pas pu être enregistré.
-            </p>
-          )}
-        </div>
+        <StatusMenu
+          id={statusMenu}
+          status={status}
+          shortcut="E"
+          className="song-status"
+          onChoose={async (next) => {
+            const previous = status
+            setStatusState(next)
+            try {
+              await updateSong(song, () => ({ status: next, statusAt: Date.now() }))
+              setAnnounce(`${song.name} : ${statusLabel(next)}.`)
+            } catch (error) {
+              setStatusState(previous)
+              throw error
+            }
+          }}
+        />
         {status === 'done' && (
           <label className="played-toggle" title="Joué aujourd’hui (J)">
             <input type="checkbox" className="visually-hidden" checked={playedToday} aria-label="Joué aujourd’hui" aria-keyshortcuts="J" onChange={(e) => togglePlayed(e.target.checked)} />

@@ -18,7 +18,6 @@ import {
   importedSong,
   missingSongs,
   monogram,
-  nextStatus,
   parseYoutubeUrl,
   planImport,
   plural,
@@ -34,7 +33,7 @@ import {
 } from './library.ts'
 import { clearAll, clearUnsaved, copyFile, loadGuitars, loadReplayPlan, loadSongs, removeFiles, removeSong, saveGuitar, saveReplayPlan, saveSong, setAgain, setPlayed, unsavedCount, unsavedGuitarIds, unsavedIds, updateSong } from './storage.ts'
 import { applyBackup, backupFileName, buildBackup, latestBackupFile, parseBackup, type Backup } from './backup.ts'
-import SongView, { AgainIcon, StatusIcon } from './SongView.tsx'
+import SongView, { AgainIcon, StatusIcon, StatusMenu } from './SongView.tsx'
 import GuitarsView, { GuitarIcon } from './Guitars.tsx'
 import Dashboard, { ChartIcon } from './Dashboard.tsx'
 import { applyGuitarBackup, guitarsHash, guitarsRoute, unsavedText, type Guitar } from './guitars.ts'
@@ -56,7 +55,6 @@ const texts = {
   noFolderPicker: 'Ce navigateur ne permet pas de choisir un dossier. Mettez à jour l’iPad vers iPadOS 18.4 ou plus récent.',
   installIpad: 'Pour garder vos morceaux sur l’iPad, ajoutez l’appli à l’écran d’accueil : Partager, puis « Sur l’écran d’accueil ».',
   wrongFolder: 'Aucun morceau retiré : ce dossier n’a aucun morceau en commun avec l’appli. Vérifiez que vous avez choisi le dossier Guitare.',
-  statusError: 'L’état du morceau n’a pas pu être enregistré.',
   playedError: 'La date de lecture n’a pas pu être enregistrée.',
   saved: 'Réglages sauvegardés. Gardez le fichier à la racine du dossier Guitare dans iCloud Drive : ils seront restaurés si vous réinstallez l’appli.',
   badBackup: 'Fichier de sauvegarde illisible : réglages non restaurés.',
@@ -478,20 +476,20 @@ function App() {
     setKept(new Set())
   }
 
-  async function cycleStatus(song: Song) {
+  // Choisi dans la bulle de la pastille : affiché tout de suite, enregistré ensuite ; en cas d'échec, la bulle affiche l'erreur.
+  async function changeStatus(song: Song, status: Song['status']) {
     const previous = song.status
-    const status = nextStatus(previous)
     const previousAt = song.statusAt
     const apply = (value: Song['status'], at: number | undefined) => setSongs((list) => list && list.map((s) => (s.id === song.id ? { ...s, status: value, statusAt: at } : s)))
     apply(status, previousAt) // la date arrive avec l'enregistrement
     setKept((ids) => new Set(ids).add(song.id))
-    setAnnounce(`${song.name} : ${statusLabel(status)}.`)
     try {
       await updateSong(song, () => ({ status, statusAt: Date.now() }))
-      apply(status, song.statusAt)
-    } catch {
+      apply(status, song.statusAt) // updateSong a mis la date dans `song`
+      setAnnounce(`${song.name} : ${statusLabel(status)}.`)
+    } catch (error) {
       apply(previous, previousAt)
-      setNotice({ text: texts.statusError, alert: true })
+      throw error
     }
   }
 
@@ -986,18 +984,7 @@ function App() {
                               </span>
                             </span>
                           </button>
-                          <button
-                            className="status"
-                            data-status={song.status ?? 'todo'}
-                            aria-label={`État : ${statusLabel(song.status)}`}
-                            title={`État : ${statusLabel(song.status)}. Toucher pour passer à ${statusLabel(nextStatus(song.status))}`}
-                            onClick={() => cycleStatus(song)}
-                          >
-                            <span className="status-pill">
-                              <StatusIcon status={song.status} size={14} />
-                              {statusLabel(song.status)}
-                            </span>
-                          </button>
+                          <StatusMenu status={song.status} onChoose={(status) => changeStatus(song, status)} />
                         </li>
                       )
                     })}

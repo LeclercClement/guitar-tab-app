@@ -140,7 +140,6 @@ export function importedSong(group: SongGroup, old: Partial<Song> | undefined, f
 export type Status = Song['status']
 export type StatusFilter = 'all' | 'todo' | 'learning' | 'done' | 'later'
 export const statusLabel = (status: Status) => (status === 'done' ? 'Terminé' : status === 'later' ? 'Plus tard' : status === 'learning' ? 'En cours' : 'À travailler')
-export const nextStatus = (status: Status): Status => (status === undefined ? 'learning' : status === 'learning' ? 'done' : status === 'done' ? 'later' : undefined)
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('fr')
 

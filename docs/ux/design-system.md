@@ -46,7 +46,7 @@ Police système (`-apple-system, BlinkMacSystemFont, system-ui`). Grand titre 34
 - **Boutons** : plein ambre 50 pt (action principale), teinté `--accent-soft` (secondaire), texte ambre (tertiaire), rond 44 pt sur `--fill` (icône seule). Lecture : rond ambre 68 pt. Cibles d'au moins 44 pt, 48 à 52 pt dans le transport.
 - **Pilules** : boutons accolés dans un fond commun (vitesse − % +, A · B · Boucle, commandes PDF). L'état actif est un fond ambre plein à l'intérieur de la pilule.
 - **Contrôle segmenté** : fond `--fill`, segment choisi `--segment` avec ombre légère.
-- **Cartes de morceau** : monogramme teinté, titre, badges de contenu, pastille d'état (gris À travailler, ambre En cours, vert Terminé, sans fond avec filet `--separator` et texte `--secondary` Plus tard) qui reste le bouton qui change l'état. Au survol, la carte se soulève.
+- **Cartes de morceau** : monogramme teinté, titre, badges de contenu, pastille d'état (gris À travailler, ambre En cours, vert Terminé, sans fond avec filet `--separator` et texte `--secondary` Plus tard) qui ouvre la bulle de choix de l'état (`StatusMenu`, aussi dans la barre du morceau). Au survol, la carte se soulève.
 - **Bannières** : carte `--surface` avec icône à gauche (info en ambre, erreur sur `--destructive-soft`) et bouton Fermer.
 - **Icônes** : SVG au trait (1,75 à 2 px, bouts arrondis), 18 à 24 px, jamais d'emoji ni de glyphe texte.
 - **Mouvement** : court (150 ms), coupé sous `prefers-reduced-motion`.

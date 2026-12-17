@@ -4,7 +4,6 @@ import {
   monogram,
   tintIndex,
   filterSongs,
-  nextStatus,
   formatBytes,
   groupFiles,
   importSummary,
@@ -269,13 +268,6 @@ test('réimport : les réglages restent, sauf ceux des fichiers disparus', () =>
   expect(song.tab).toBe('solo.pdf')
   expect(song.metronome).toEqual({ bpm: 90, accent: true, beats: 3, volume: 0.5 })
   expect(importedSong(group, old, [], 'https://youtu.be/x').settings).toEqual({ 'youtube.txt': { speed: 75 } })
-})
-
-test('nextStatus : À travailler → En cours → Terminé → Plus tard → À travailler', () => {
-  expect(nextStatus(undefined)).toBe('learning')
-  expect(nextStatus('learning')).toBe('done')
-  expect(nextStatus('done')).toBe('later')
-  expect(nextStatus('later')).toBeUndefined()
 })
 
 test('filterSongs : casse et accents ignorés, artiste ou morceau, filtre d’état', () => {
